@@ -428,6 +428,8 @@ function vInicio(){
     <div class="big">${fmt(amt)}</div><div class="muted">Pago #${np[0]} de 60 · vence ${fdate(np[1])}${segOn(np)?'':' · sin seguro financiado'}</div>
     <div class="bar"><i style="width:${Math.min(100,b/amt*100)}%;background:${b>=amt?'var(--good)':'var(--inc)'}"></i></div>
     <div class="muted" style="margin-top:4px">Apartado: ${fmt(b)}</div>
+    ${b>=amt?`<div style="margin-top:6px">${pill('good','✅ Ya lo tienes completo')}</div>`:(()=>{const falta=amt-b,sem=Math.max(1,Math.ceil(Math.max(0,dd)/7));
+      return `<div style="margin-top:6px;font-size:15px">Te faltan <b class="neg">${fmt(falta)}</b>${dd>0?` · aparta <b>~${fmt0(falta/sem)}</b> por semana (${sem} semana${sem>1?'s':''})`:''}</div>`})()}
     <button class="btn full blue" data-act="pagarAuto" data-n="${np[0]}">Marcar pago #${np[0]} como pagado</button></div>`}
   const ob=obligaciones(10);
   if(ob.length)h+=`<div class="card"><h2>⏰ Pagos próximos (10 días)</h2>${ob.map(oblRow).join('')}</div>`;
