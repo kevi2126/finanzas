@@ -285,14 +285,22 @@ function debtPlan(){
   const emerg=sobreBal('emerg')<st.emergMin?inc*st.emergPct/100:0;
   const budget=inc-car-bills-diarios-mant-imp-emerg;
   const act=S.debts.filter(debtActive),mins=sum(act,debtMin);
-  let extra=Math.max(0,budget-mins);const orden=ordenDeudas(act);
-  const alloc={};orden.forEach(d=>{const m=debtMin(d),x=Math.min(extra,d.saldo-m);alloc[d.id]=m+x;extra-=x});
+  const orden=ordenDeudas(act),noIntOf=d=>(+d.pagoNoInt||0)>0?Math.min(+d.saldo,+d.pagoNoInt):debtMin(d);
+  const noIntTot=sum(act,noIntOf),base={},alloc={},estado={};let rem=Math.max(0,budget);
+  // 1) mínimos de todas (si no alcanza ni para eso, por prioridad)
+  orden.forEach(d=>{const m=Math.min(rem,debtMin(d));base[d.id]=m;rem-=m});
+  // 2) completar "pago para no generar intereses", primero la de mayor prioridad (en TDC pagar menos genera intereses sobre todo el saldo)
+  orden.forEach(d=>{const x=Math.min(rem,Math.max(0,noIntOf(d)-base[d.id]));base[d.id]+=x;rem-=x});
+  // 3) lo que sobra: abono extra para bajar saldo más rápido
+  orden.forEach(d=>{const x=Math.min(rem,Math.max(0,+d.saldo-base[d.id]));alloc[d.id]=base[d.id]+x;rem-=x});
+  orden.forEach(d=>{const a=alloc[d.id],ni=+d.pagoNoInt||0;estado[d.id]=a+0.5<debtMin(d)?'bajo':ni&&a+0.5>=Math.min(ni,d.saldo)?'noint':a>debtMin(d)+0.5?'parcial':'min'});
+  let extra=rem;
   // simulación mes a mes
   let bal=act.map(d=>({d,s:+d.saldo})),meses=0,intTot=0;const pay=Math.max(0,budget);
   if(act.length&&pay>0){while(bal.some(x=>x.s>0.5)&&meses<360){bal.forEach(x=>{if(x.s>0){const i=x.s*rateOf(x.d)/100/12*1.16;x.s+=i;intTot+=i}});
     let p=pay;bal.forEach(x=>{const m=Math.min(x.s,+x.d.pagoMin||0);x.s-=m;p-=m});
     ordenDeudas(bal.filter(x=>x.s>0.5).map(x=>({...x.d,saldo:x.s,_x:x}))).forEach(o=>{const y=Math.min(Math.max(0,p),o._x.s);o._x.s-=y;p-=y});meses++}}
-  return {inc,car,bills,diarios,mant,imp,emerg,budget,mins,alloc,orden,meses,intTot,total:sum(act,d=>d.saldo),act,sobra:Math.max(0,budget-sum(Object.values(alloc)))};
+  return {inc,car,bills,diarios,mant,imp,emerg,budget,mins,alloc,base,estado,noIntTot,noIntOf,orden,meses,intTot,total:sum(act,d=>d.saldo),act,sobra:Math.max(0,budget-sum(Object.values(alloc)))};
 }
 
 /* ================== META DE GANANCIA ================== */
@@ -368,8 +376,9 @@ function recomendar(wk){
   if(np){const dd=daysBetween(t,np[1]),amt=payAmt(np),faltan=Math.max(0,amt-sobreBal('auto')),sem=Math.max(1,Math.ceil(dd/7));
     items.push({k:'auto',v:dd<=0?faltan:faltan/sem,why:`Faltan ${fmt0(faltan)} para el pago #${np[0]} (${fdate(np[1])}); ${sem} semana(s). Va primero.`})}
   let bal=sobreBal('fijos'),vf=0;
-  obligaciones(31).forEach(({amount,o})=>{let a=amount;const u=Math.min(bal,a);bal-=u;a-=u;vf+=a/Math.max(1,Math.ceil(o.days/7))});
-  items.push({k:'fijos',v:vf,why:(S.bills.length||S.debts.some(debtActive))?'Pagos mínimos de TDC/préstamos y pagos fijos del próximo mes.':'Captura tus deudas en la pestaña Deudas.'});
+  const DP=debtPlan();
+  obligaciones(31).forEach(({kind,it,amount,o})=>{let a=kind==='debt'?(DP.base[it.id]??amount):amount;const u=Math.min(bal,a);bal-=u;a-=u;vf+=a/Math.max(1,Math.ceil(o.days/7))});
+  items.push({k:'fijos',v:vf,why:(S.bills.length||S.debts.some(debtActive))?`Lo que toca a cada tarjeta según tu presupuesto${DP.budget<DP.noIntTot?' (no alcanza para pagar sin intereses en todas; ve el reparto en Deudas)':' (pago para no generar intereses)'} + pagos fijos.`:'Captura tus deudas en la pestaña Deudas.'});
   items.push({k:'imp',v:iva*st.taxPct/100,why:st.taxPct?`${st.taxPct}% del IVA trasladado (${fmt0(iva)}).`:'Configura en Ajustes si debes guardar parte del IVA.'});
   const mb=sobreBal('mant');
   items.push({k:'mant',v:mb<st.maintGoal?sub*st.maintPct/100:0,why:mb<st.maintGoal?`${st.maintPct}% de la ruta. Llevas ${fmt0(mb)} de ${fmt0(st.maintGoal)}.`:'¡Meta alcanzada!'});
@@ -529,7 +538,10 @@ function vDeudas(){
     h+=`<div class="banner ${l}"><b>${LBL[l].split(' ')[0]} Plan del mes</b><div class="muted" style="color:var(--t2)">${msg}</div></div>`;
     h+=`<div class="card"><h2>🎯 Cuánto pagar a cada una este mes</h2>
       <div class="muted" style="margin-bottom:6px">Orden: 1) mensualidad del auto ${fmt0(P.car)} · 2) mínimos de todas · 3) el extra a la de ${st.strategy==='bola'?'menor saldo':'tasa más alta'}.</div>
-      ${P.orden.map((d,i)=>{const a=P.alloc[d.id]||0,ni=+d.pagoNoInt||0;return `<div class="row"><div class="l"><div>${i===0&&a>debtMin(d)+0.5?'⭐ ':''}${esc(d.name)}</div><div class="muted">Mínimo ${fmt0(debtMin(d))}${ni?` · no generar intereses ${fmt0(ni)} ${a>=ni?'✅':''}`:''} · ${+d.tasa?d.tasa+'% anual':'sin tasa (uso '+rateOf(d)+'%)'}</div></div><b>${fmt0(a)}</b></div>`}).join('')}
+      ${P.budget<P.noIntTot?`<div class="banner warn" style="margin:4px 0 8px">⚠️ Para pagar <b>sin intereses</b> en todas necesitas ${fmt0(P.noIntTot)} y tu presupuesto es ${fmt0(Math.max(0,P.budget))}. Así lo reparto para que <b>ninguna se quede sin pago</b>: todas reciben al menos su mínimo y lo que sobra completa primero la de ${st.strategy==='bola'?'menor saldo':'tasa más alta'}.</div>`:`<div class="banner good" style="margin:4px 0 8px">✅ Te alcanza para pagar sin intereses en todas${P.noIntTot<P.budget?` y te sobran ${fmt0(P.budget-P.noIntTot)} para abonar extra`:''}.</div>`}
+      ${P.orden.map(d=>{const a=P.alloc[d.id]||0,ni=+d.pagoNoInt||0,e=P.estado[d.id],o=occ(d),sem=o?Math.max(1,Math.ceil(o.days/7)):4;
+        const tag={noint:pill('good','✅ Sin intereses'),parcial:pill('warn','⚠️ Parcial'),min:pill('warn','Mínimo'),bajo:pill('bad','⛔ Menos del mínimo')}[e];
+        return `<div class="row"><div class="l"><div><b>${esc(d.name)}</b> ${tag}</div><div class="muted">Mínimo ${fmt0(debtMin(d))}${ni?` · sin intereses ${fmt0(ni)}`:' · <span style="color:var(--warn)">captura el pago sin intereses</span>'} · ${+d.tasa?d.tasa+'% anual':'sin tasa'}${o&&a>0?` · aparta ~${fmt0(Math.max(0,a)/sem)}/semana (vence ${fdateS(o.date)})`:''}${e==='parcial'?'<br>Generará algo de intereses, pero no te atrasas.':e==='bajo'?'<br>No alcanza ni el mínimo: llama al banco antes de la fecha.':''}</div></div><b>${fmt0(a)}</b></div>`}).join('')}
       <details style="margin-top:8px"><summary class="muted">¿De dónde sale? (estimado mensual)</summary><div class="muted" style="margin-top:6px">
       Ingreso promedio ${fmt0(P.inc)} − auto ${fmt0(P.car)} − pagos fijos ${fmt0(P.bills)} − gasto diario ${fmt0(P.diarios)} − mantenimiento ${fmt0(P.mant)} − impuestos ${fmt0(P.imp)} − emergencia ${fmt0(P.emerg)} = <b style="color:var(--t1)">${fmt0(P.budget)}</b> para deudas.${P.intTot?` Pagarías ~${fmt0(P.intTot)} de intereses en total.`:''}</div></details>
       <div class="hint">El abono a capital del auto (15.24%) conviene solo cuando ya no tengas TDC: las tarjetas cobran mucho más interés.</div></div>`;
