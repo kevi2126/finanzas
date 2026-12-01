@@ -667,7 +667,7 @@ function renderEditor() {
     if (E.hours.length < 2) h += `<button class="btn sm" style="margin-top:8px" data-act="edWin2">+ Cierra a mediodía (agregar 2º horario)</button>`;
     h += `<label>Días que abre</label><div class="chips">${DOW.map((d, i) => `<button data-act="edDay" data-i="${i}" class="${E.days[i] ? 'on' : ''}">${d}</button>`).join('')}</div>`;
   }
-  if (isStop) h += `<div class="grid2"><div><label>Número en la etiqueta</label><input id="edMl" inputmode="numeric" value="${esc(E.ml)}" placeholder="Ej. 18"></div><div><label>Paquetes</label><input id="edPaq" type="number" inputmode="numeric" min="1" value="${esc(E.paq)}" placeholder="1"></div></div>`;
+  if (isStop) h += `<div class="grid2"><div><label>No. de parada (etiqueta)</label><input id="edMl" inputmode="numeric" value="${esc(E.ml)}" placeholder="Ej. 7"></div><div><label>Paquetes</label><input id="edPaq" type="number" inputmode="numeric" min="1" value="${esc(E.paq)}" placeholder="1"></div></div>`;
   h += `<label>Nota</label><input id="edNote" value="${esc(E.note)}" placeholder="Ej. entregar en bodega, preguntar por Don Juan">`;
   if (isStop) h += `<label class="chk"><input type="checkbox" id="edKeep" ${keep ? 'checked' : ''}> Guardar en Mis lugares (la próxima vez ya tendrá su horario)</label>`;
   const p = E.placeId ? S.places.find(x => x.id === E.placeId) : null;
@@ -726,7 +726,7 @@ function findPlace(line) {
     return (pn.length >= 4 && (n === pn || n.includes(pn))) || (pa.length >= 10 && n.length >= 10 && (n === pa || pa.includes(n))); });
 }
 function openPaste() {
-  $('dlg').innerHTML = `<h3>Pegar varias direcciones</h3><div class="muted">Una por renglón. Si empiezas con el número de la etiqueta (ej. <b>18. Calle…</b>) se guarda. Si el nombre coincide con uno de Mis lugares, se agrega con su horario.</div>
+  $('dlg').innerHTML = `<h3>Pegar varias direcciones</h3><div class="muted">Una por renglón. Si empiezas con el número de la etiqueta (ej. <b>7. Calle…</b>) se guarda. Si el nombre coincide con uno de Mis lugares, se agrega con su horario.</div>
     <textarea id="pasteTxt" placeholder="Av. Juárez 45, Centro, Toluca&#10;Papelería Lupita&#10;19.4326, -99.1332"></textarea>
     <div id="pasteProg" class="muted"></div>
     <div class="dlgbtns"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="pasteGo">Agregar</button></div>`;
