@@ -25,6 +25,14 @@ Nota: Supabase pausa proyectos gratis tras ~7 días sin uso; si pasa, entra a su
 ## Recordatorios
 Pestaña **Auto** → "Agregar a mi calendario": mensualidades, TDC (con día de pago) y pagos fijos con alarmas.
 
+## Mi Ruta (planear paradas)
+Inicio → "🧭 Planear mi ruta" (o abre `ruta.html`).
+- Agrega paradas buscando la dirección, pegando un link/coordenadas de Google Maps, con "Estoy aquí" o tocando el mapa.
+- A los negocios ponles horario (y 2º horario si cierran a mediodía) y días que abren. Se guardan en **Mis lugares**.
+- "Calcular mejor ruta" ordena las paradas para llegar a los negocios antes de que cierren (con margen configurable) y manejar lo menos posible.
+- En **Ruta**: Google Maps / Waze, ✅ Entregado o ✖ No se pudo (reintentar más tarde, quitar o corregir horario). Cada vez que un negocio está cerrado se anota la hora.
+- Usa servicios gratis de OpenStreetMap (tiempos: OSRM; direcciones: Photon/Nominatim). Sin internet calcula con tiempos aproximados.
+
 ## Respaldo
 Ajustes → "Descargar respaldo" de vez en cuando.
 

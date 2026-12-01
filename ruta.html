@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mi Ruta">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<title>Mi Ruta</title>
+<style>
+:root{
+  --bg:#0d1117; --card:#161b22; --card2:#1f2630; --line:#2b3340;
+  --t1:#f0efec; --t2:#c3c2b7; --t3:#8b8a83;
+  --inc:#3987e5; --exp:#d95926;
+  --good:#0ca30c; --warn:#fab219; --bad:#d03b3b;
+  --r:14px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--t1);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{padding:env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom))}
+header{padding:12px 14px 4px;display:flex;justify-content:space-between;align-items:center;max-width:640px;margin:0 auto;gap:8px}
+header h1{font-size:20px;margin:0;flex:1}
+header a.back{color:var(--inc);text-decoration:none;font-size:14px}
+.iconbtn{background:none;border:0;font-size:22px;padding:4px;color:var(--t1)}
+main{padding:6px 12px 20px;max-width:640px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:10px 0}
+.card h2{font-size:15px;margin:0 0 8px;color:var(--t2);font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.muted{color:var(--t3);font-size:13px}
+.row{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.row:last-child{border-bottom:0}
+.row .l{min-width:0;flex:1}
+.row .l>div:first-child{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.row.dim{opacity:.5}
+.ico{font-size:20px;line-height:1.2}
+.hrs{font-size:13px;color:var(--t2);margin-top:2px}
+.warnTxt{color:var(--warn)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--card2);border-radius:12px;padding:10px}
+.tile .v{font-size:19px;font-weight:700}
+.tile .k{font-size:12px;color:var(--t3)}
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;margin-top:5px}
+.pill.good{background:rgba(12,163,12,.18);color:#5fd35f;border:1px solid var(--good)}
+.pill.warn{background:rgba(250,178,25,.15);color:var(--warn);border:1px solid var(--warn)}
+.pill.bad{background:rgba(208,59,59,.18);color:#ff7b7b;border:1px solid var(--bad)}
+.pill.info{background:rgba(57,135,229,.15);color:#7fb5f5;border:1px solid var(--inc)}
+.banner{border-radius:var(--r);padding:12px 14px;margin:10px 0;border:1px solid;font-size:14px}
+.banner.good{background:rgba(12,163,12,.12);border-color:var(--good)}
+.banner.warn{background:rgba(250,178,25,.10);border-color:var(--warn)}
+.banner.bad{background:rgba(208,59,59,.14);border-color:var(--bad)}
+.banner b{font-size:15px}
+.banner .btn{margin-top:8px}
+nav{position:fixed;left:0;right:0;bottom:0;background:#0b0f15;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:1000}
+nav button{flex:1;background:none;border:0;color:var(--t3);padding:8px 0 10px;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button span{font-size:20px;line-height:1}
+nav button.on{color:var(--t1)}
+label{display:block;font-size:13px;color:var(--t2);margin:12px 0 4px}
+input,select,textarea{width:100%;background:var(--card2);color:var(--t1);border:1px solid var(--line);border-radius:10px;padding:11px;font-size:16px;font-family:inherit}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--inc);border-color:transparent}
+.btn{display:inline-block;background:var(--card2);color:var(--t1);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:15px;font-weight:600;cursor:pointer;text-align:center;text-decoration:none}
+.btn.primary{background:var(--good);border-color:var(--good);color:#fff}
+.btn.blue{background:var(--inc);border-color:var(--inc);color:#fff}
+.btn.danger{background:transparent;border-color:var(--bad);color:#ff7b7b}
+.btn.sm{padding:6px 10px;font-size:13px}
+.btn.full{display:block;width:100%;margin-top:12px}
+.btn.big{font-size:17px;padding:14px}
+.seg{display:flex;background:var(--card2);border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:none;color:var(--t2);padding:9px 4px;border-radius:9px;font-weight:600;font-size:14px}
+.seg button.on{background:var(--card);color:var(--t1);box-shadow:0 1px 0 var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:1px solid var(--line);background:var(--card2);color:var(--t2);border-radius:999px;padding:7px 11px;font-size:13px}
+.chips button.on{background:var(--inc);border-color:var(--inc);color:#fff}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--t2);margin-top:14px}
+.chk input{width:20px;height:20px;flex:none}
+.srch{display:flex;gap:6px}
+.srch input{flex:1}
+.res{background:var(--card2);border:1px solid var(--line);border-radius:10px;margin-top:6px;overflow:hidden}
+.res div{padding:10px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}
+.res div:last-child{border-bottom:0}
+.res small{color:var(--t3);display:block}
+.locbox{background:var(--card2);border-radius:10px;padding:10px;display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:14px}
+.btnrow{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.btnrow>*{flex:1}
+.hrow{display:flex;gap:6px;align-items:center;margin-top:6px}
+.hrow span{font-size:13px;color:var(--t2);white-space:nowrap}
+.hrow input{padding:9px 6px}
+.dlgbtns{display:flex;gap:8px;margin-top:18px}
+.dlgbtns .btn{flex:1}
+dialog{background:var(--card);color:var(--t1);border:1px solid var(--line);border-radius:18px;width:min(94vw,480px);padding:16px;max-height:90vh;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h3{margin:0 0 6px;font-size:18px}
+.next{border-color:var(--inc);background:linear-gradient(180deg,rgba(57,135,229,.12),var(--card) 60%)}
+.next .nm{font-size:20px;font-weight:700;margin:4px 0 2px}
+.note{background:var(--card2);border-radius:8px;padding:6px 9px;margin-top:6px;font-size:14px}
+.num{flex:none;width:28px;height:28px;border-radius:50%;background:var(--card2);border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.num.good{border-color:var(--good)}.num.warn{border-color:var(--warn)}.num.bad{border-color:var(--bad);background:rgba(208,59,59,.25)}
+details summary{cursor:pointer;color:var(--t2);font-weight:600;padding:4px 0}
+#mapWrap{max-width:640px;margin:0 auto;padding:0 12px}
+#map{height:calc(100vh - 170px);height:calc(100dvh - 170px - env(safe-area-inset-bottom));border-radius:var(--r);border:1px solid var(--line)}
+#pickMap{height:55vh;border-radius:12px;margin-top:8px}
+.mk{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 13px/1 sans-serif;color:#fff;background:#3987e5;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.mk.good{background:#0ca30c}.mk.warn{background:#c98a00}.mk.bad{background:#d03b3b}.mk.done{background:#666}.mk.start{background:#111;font-size:15px}.mk.me{width:16px;height:16px;background:#3987e5;border:3px solid #fff}
+.leaflet-popup-content{font-size:14px;margin:10px 12px}
+.leaflet-popup-content a{color:#1a6fd6;font-weight:700}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--t2);margin:6px 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+#busy{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:2000;display:flex;align-items:center;justify-content:center}
+#busy[hidden]{display:none}
+#busy>div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:flex;gap:12px;align-items:center;max-width:85vw}
+.spin{width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--inc);border-radius:50%;animation:sp 1s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));background:#222a35;border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:3000;display:none;font-size:14px;max-width:90vw;text-align:center}
+textarea{min-height:170px}
+</style>
+</head>
+<body>
+<header>
+  <a href="index.html" class="back">‹ Finanzas</a>
+  <h1>🧭 Mi Ruta</h1>
+  <button class="iconbtn" data-act="settings" aria-label="Ajustes">⚙️</button>
+</header>
+<main id="app"></main>
+<div id="mapWrap" hidden>
+  <div class="legend"><span><i style="background:#0ca30c"></i>A tiempo</span><span><i style="background:#c98a00"></i>Justo / espera</span><span><i style="background:#d03b3b"></i>No alcanza</span><span><i style="background:#3987e5"></i>Sin horario</span><span><i style="background:#666"></i>Hecha</span></div>
+  <div id="map"></div>
+</div>
+<nav id="nav">
+  <button data-tab="paradas" class="on"><span>📋</span>Paradas</button>
+  <button data-tab="ruta"><span>🧭</span>Ruta</button>
+  <button data-tab="mapa"><span>🗺️</span>Mapa</button>
+  <button data-tab="lugares"><span>🏪</span>Mis lugares</button>
+</nav>
+<dialog id="dlg"></dialog>
+<dialog id="dlg2"></dialog>
+<div id="busy" hidden><div><div class="spin"></div><span id="busyTxt"></span></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="ruta-opt.js"></script>
+<script>
+'use strict';
+// ---------- Datos ----------
+const KEY = 'ruta-v1';
+const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const OSRM = 'https://router.project-osrm.org';
+const MX_BBOX = '-118.5,14.4,-86.6,32.8';
+const DEF = () => ({
+  settings: { svcCasa: 3, svcNeg: 5, margin: 15, traffic: 1.3, startMode: 'gps', base: null, endBase: false },
+  places: [],
+  day: { date: today(), t0: '', stops: [], plan: null, lastPos: null }
+});
+let S = load(), TAB = 'paradas', ED = null, lastFix = null, FAILWHY = '', geomCache = null;
+const pairCache = new Map();
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (s) { const d = DEF(); return { ...d, ...s, settings: { ...d.settings, ...s.settings }, day: { ...d.day, ...s.day } }; }
+  } catch (e) {}
+  return DEF();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar en el celular'); } }
+
+// ---------- Utilidades ----------
+const $ = id => document.getElementById(id);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function today() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+const nowSec = () => { const d = new Date(); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(); };
+const hm2s = s => { if (!s) return null; const [h, m] = s.split(':').map(Number); return h * 3600 + m * 60; };
+function fmtT(sec) {
+  if (sec == null) return '';
+  let m = Math.round(sec / 60); const h = Math.floor(m / 60) % 24; m %= 60;
+  return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' am' : ' pm');
+}
+const fmtTs = sec => fmtT(sec).replace(':00 ', ' ');
+function fmtDur(sec) { const m = Math.round(sec / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : ''); }
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+let toastT;
+function toast(t, ms = 2800) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => el.style.display = 'none', ms); }
+function busy(t) { if (t) { $('busyTxt').textContent = t; $('busy').hidden = false; } else $('busy').hidden = true; }
+const sname = s => s.name || s.addr || 'Sin nombre';
+const icon = s => s.tipo === 'negocio' ? '🏪' : '🏠';
+const gmaps = s => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}&travelmode=driving`;
+const waze = s => `https://waze.com/ul?ll=${s.lat},${s.lng}&navigate=yes`;
+function gmapsMulti(list) {
+  const l = list.slice(0, 10), dest = l[l.length - 1];
+  const wp = l.slice(0, -1).map(s => s.lat + ',' + s.lng).join('|');
+  return `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}&travelmode=driving` + (wp ? '&waypoints=' + encodeURIComponent(wp) : '');
+}
+const pendStops = () => S.day.stops.filter(s => s.status === 'pend');
+const placeOf = s => s.placeId ? S.places.find(p => p.id === s.placeId) : null;
+
+// ---------- Horarios ----------
+function hoursTxt(h) { return (h || []).filter(w => w.a && w.b).map(w => fmtTs(hm2s(w.a)) + ' a ' + fmtTs(hm2s(w.b))).join(' y '); }
+function daysTxt(d) { if (!d || d.every(Boolean)) return ''; return 'cierra ' + DOW.filter((_, i) => !d[i]).join(', '); }
+const closedToday = s => !!(s.hours && s.hours.length && s.days && s.days.length === 7 && !s.days[new Date().getDay()]);
+// Horarios en segundos [abre, cierra con margen, cierra real]
+function windows(s) {
+  const mg = S.settings.margin * 60;
+  let w = (s.hours || []).filter(x => x.a && x.b).map(x => {
+    const a = hm2s(x.a), b0 = hm2s(x.b), b = b0 > a ? b0 : b0 + 86400;
+    return [a, Math.max(a + 60, b - mg), b];
+  }).sort((p, q) => p[0] - q[0]);
+  if (s.notBefore) {
+    const nb = s.notBefore;
+    if (!w.length) w = [[nb, nb + 86400, null]];
+    else {
+      w = w.filter(x => x[1] > nb).map(x => [Math.max(x[0], nb), x[1], x[2]]);
+      if (!w.length) w = [[nb, nb, null]];
+    }
+  }
+  return w;
+}
+function lastFail(s) { const p = placeOf(s); return p && p.fails && p.fails.length ? p.fails[p.fails.length - 1] : null; }
+
+// ---------- Red: ubicacion, direcciones, tiempos ----------
+async function fetchJSON(url, ms = 15000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+function gps() {
+  return new Promise((res, rej) => {
+    if (lastFix && Date.now() - lastFix.t < 45000) return res(lastFix);
+    if (!navigator.geolocation) return rej(new Error('sin gps'));
+    navigator.geolocation.getCurrentPosition(p => { lastFix = { lat: p.coords.latitude, lng: p.coords.longitude, t: Date.now() }; res(lastFix); },
+      rej, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+  });
+}
+function nearPoint() {
+  if (lastFix) return lastFix;
+  if (S.settings.base) return S.settings.base;
+  const s = [...S.day.stops].reverse().find(s => s.lat != null) || S.places.find(p => p.lat != null);
+  return s ? { lat: s.lat, lng: s.lng } : null;
+}
+function parseCoords(t) {
+  t = String(t || '');
+  const pats = [/@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/, /!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/,
+    /[?&](?:q|ll|query|destination|center|daddr)=(-?\d{1,2}\.\d+)(?:,|%2C)\s*(-?\d{1,3}\.\d+)/i,
+    /^\s*(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})\s*$/];
+  for (const re of pats) {
+    const m = t.match(re);
+    if (m) { const lat = +m[1], lng = +m[2]; if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng }; }
+  }
+  return null;
+}
+const isShortLink = t => /goo\.gl|maps\.app/i.test(t);
+async function geocode(q) {
+  const near = nearPoint();
+  try {
+    let url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&bbox=${MX_BBOX}`;
+    if (near) url += `&lat=${near.lat.toFixed(4)}&lon=${near.lng.toFixed(4)}`;
+    const j = await fetchJSON(url, 10000);
+    const out = (j.features || []).map(f => {
+      const p = f.properties || {};
+      const street = [p.street, p.housenumber].filter(Boolean).join(' ');
+      const parts = [p.name, street, p.district || p.locality, p.city, p.state].filter(Boolean);
+      const label = parts.filter((x, i) => parts.indexOf(x) === i).join(', ');
+      return { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], label, name: p.name || '',
+        shop: ['shop', 'amenity', 'office', 'craft'].includes(p.osm_key) };
+    });
+    if (out.length) return out;
+  } catch (e) {}
+  try {
+    let url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=mx&limit=6&q=${encodeURIComponent(q)}`;
+    if (near) url += `&viewbox=${near.lng - .3},${near.lat + .3},${near.lng + .3},${near.lat - .3}`;
+    const j = await fetchJSON(url, 10000);
+    return j.map(r => ({ lat: +r.lat, lng: +r.lon, label: r.display_name.split(',').slice(0, 4).join(','), name: r.name || '',
+      shop: ['shop', 'amenity', 'office'].includes(r.category) }));
+  } catch (e) { return null; }
+}
+async function reverse(lat, lng) {
+  try {
+    const j = await fetchJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&lat=${lat}&lon=${lng}`, 8000);
+    return j.display_name ? j.display_name.split(',').slice(0, 3).join(',') : null;
+  } catch (e) { return null; }
+}
+
+const pkey = p => p.lat.toFixed(5) + ',' + p.lng.toFixed(5);
+async function osrmBlock(pts, src, dst) {
+  const uniq = [...new Set([...src, ...dst])], pos = new Map(uniq.map((v, i) => [v, i]));
+  const coords = uniq.map(i => pts[i].lng.toFixed(6) + ',' + pts[i].lat.toFixed(6)).join(';');
+  const url = `${OSRM}/table/v1/driving/${coords}?sources=${src.map(i => pos.get(i)).join(';')}&destinations=${dst.map(i => pos.get(i)).join(';')}&annotations=duration,distance`;
+  const j = await fetchJSON(url);
+  if (j.code !== 'Ok') throw new Error(j.code);
+  src.forEach((si, a) => dst.forEach((di, b) => {
+    const du = j.durations[a][b], ds = j.distances ? j.distances[a][b] : null;
+    if (du != null) pairCache.set(pkey(pts[si]) + '|' + pkey(pts[di]), [du, ds ?? RutaOpt.haversine(pts[si], pts[di]) * 1.35]);
+  }));
+}
+async function osrmFill(pts, src, dst) {
+  const C = 50;
+  for (let i = 0; i < src.length; i += C) for (let k = 0; k < dst.length; k += C) await osrmBlock(pts, src.slice(i, i + C), dst.slice(k, k + C));
+}
+// Tiempos de manejo entre todos los puntos (OSRM con trafico; si falla, estimado)
+async function getMatrix(pts) {
+  const m = pts.length, keys = pts.map(pkey);
+  let missing = [];
+  for (let i = 0; i < m; i++) for (let j = 0; j < m; j++)
+    if (i !== j && keys[i] !== keys[j] && !pairCache.has(keys[i] + '|' + keys[j])) missing.push([i, j]);
+  let src = 'osrm';
+  if (missing.length) {
+    const M = [];
+    while (missing.length) {
+      const cnt = new Array(m).fill(0);
+      missing.forEach(([i, j]) => { cnt[i]++; cnt[j]++; });
+      let b = 0; for (let i = 1; i < m; i++) if (cnt[i] > cnt[b]) b = i;
+      M.push(b); missing = missing.filter(([i, j]) => i !== b && j !== b);
+    }
+    const all = [...Array(m).keys()];
+    try {
+      if (M.length > m / 2) await osrmFill(pts, all, all);
+      else { await osrmFill(pts, M, all); await osrmFill(pts, all, M); }
+    } catch (e) { src = 'est'; }
+  }
+  const est = RutaOpt.estimateMatrix(pts), T = new Float64Array(m * m), D = new Float64Array(m * m), f = S.settings.traffic;
+  for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) {
+    if (i === j || keys[i] === keys[j]) continue;
+    const c = pairCache.get(keys[i] + '|' + keys[j]);
+    if (c) { T[i * m + j] = c[0] * f; D[i * m + j] = c[1]; }
+    else { T[i * m + j] = est.T[i * m + j]; D[i * m + j] = est.D[i * m + j]; src = 'est'; }
+  }
+  return { T, D, src };
+}
+
+// ---------- Calcular ruta ----------
+const svcOf = s => 60 * (s.tipo === 'negocio' ? S.settings.svcNeg : S.settings.svcCasa);
+async function getStart(fromHere) {
+  const st = S.settings;
+  if (!fromHere && st.startMode === 'base' && st.base) return { ...st.base, label: 'Tu base' };
+  try { const p = await gps(); return { lat: p.lat, lng: p.lng, label: 'Tu ubicación' }; }
+  catch (e) {
+    if (S.day.lastPos) { toast('Sin GPS: salgo desde tu última entrega'); return S.day.lastPos; }
+    if (st.base) { toast('Sin GPS: salgo desde tu base'); return { ...st.base, label: 'Tu base' }; }
+    return null;
+  }
+}
+async function buildProblem(stops, start, t0) {
+  const endB = S.settings.endBase && S.settings.base;
+  const pts = [start, ...stops]; if (endB) pts.push(S.settings.base);
+  const mx = await getMatrix(pts), m = pts.length;
+  const svc = new Float64Array(m), win = [null];
+  stops.forEach((s, i) => { svc[i + 1] = svcOf(s); win.push(windows(s)); });
+  if (endB) win.push(null);
+  return { P: { m, T: mx.T, D: mx.D, svc, win, t0, endIdx: endB ? m - 1 : -1 }, src: mx.src };
+}
+function mkPlan(r, use, start, t0, src) {
+  const etas = {};
+  r.stops.forEach(x => {
+    const s = use[x.idx - 1], w = windows(s);
+    const q = x.win >= 0 ? x.win : (x.lateBy > 0 ? w.length - 1 : -1);
+    etas[s.id] = { arr: x.arr, start: x.start, wait: x.wait, lateBy: x.lateBy,
+      open: q >= 0 ? w[q][0] : null, close: q >= 0 ? w[q][2] : null };
+  });
+  return { order: r.order.map(i => use[i - 1].id), etas, start: { lat: start.lat, lng: start.lng, label: start.label },
+    t0, src, finish: r.endArr ?? r.finish, drive: r.drive, wait: r.wait, dist: r.dist, at: Date.now() };
+}
+async function plan(fromHere, startOverride) {
+  const all = pendStops();
+  const use = all.filter(s => s.lat != null && !closedToday(s));
+  if (!use.length) { toast(all.length ? 'Ninguna parada tiene ubicación todavía' : 'Primero agrega tus paradas'); return; }
+  try {
+    busy('Buscando tu ubicación…');
+    const start = startOverride || await getStart(fromHere) || { lat: use[0].lat, lng: use[0].lng, label: 'Primera parada' };
+    let t0 = nowSec();
+    const started = S.day.stops.some(s => s.status !== 'pend');
+    if (!fromHere && !started && S.day.t0) t0 = hm2s(S.day.t0);
+    busy(`Calculando tiempos entre ${use.length + 1} puntos…`);
+    const { P, src } = await buildProblem(use, start, t0);
+    busy('Buscando el mejor orden…');
+    await sleep(40);
+    const r = RutaOpt.optimize(P);
+    S.day.plan = mkPlan(r, use, start, t0, src);
+    if (fromHere) S.day.lastPos = { lat: start.lat, lng: start.lng, label: start.label };
+    geomCache = null; save(); busy(); setTab('ruta');
+    if (r.late) toast(`⚠️ ${r.late} parada(s) no alcanzan su horario`, 4000);
+  } catch (e) { busy(); toast('No se pudo calcular: ' + e.message); }
+}
+// Recalcular horas de llegada sin cambiar el orden
+async function retime() {
+  const pl = S.day.plan; if (!pl) return;
+  const byId = new Map(S.day.stops.map(s => [s.id, s]));
+  const use = pl.order.map(id => byId.get(id)).filter(s => s && s.status === 'pend' && s.lat != null);
+  const prevLate = use.filter(s => (pl.etas[s.id] || {}).lateBy > 0).length;
+  const start = S.day.lastPos || pl.start;
+  if (!use.length) { pl.order = []; pl.etas = {}; save(); render(); return; }
+  const { P, src } = await buildProblem(use, start, nowSec());
+  const order = use.map((_, i) => i + 1), r = RutaOpt.detail(order, P);
+  r.order = order;
+  S.day.plan = mkPlan(r, use, start, P.t0, src);
+  geomCache = null; save(); render();
+  if (r.late > prevLate) toast('⏰ Vas atrasado: toca "Recalcular desde aquí" para reacomodar', 5000);
+}
+
+// ---------- Estado visual de una parada ----------
+function state(e) {
+  if (!e) return { cls: '', txt: '' };
+  if (e.lateBy > 0) return { cls: 'bad', txt: `⚠️ Llegas ${fmtT(e.arr)} · ${e.close != null ? 'cierra ' + fmtT(e.close) : 'ya no alcanza'}` };
+  if (e.wait >= 120) return { cls: 'warn', txt: `⏳ Abre ${fmtT(e.open)} · esperarías ${fmtDur(e.wait)}` };
+  if (e.close != null && e.close - e.start < 20 * 60) return { cls: 'warn', txt: `⏰ Justo: cierra ${fmtT(e.close)}` };
+  if (e.close != null) return { cls: 'good', txt: `✅ Abierto · cierra ${fmtT(e.close)}` };
+  return { cls: '', txt: '' };
+}
+const pillH = st => st.txt ? `<span class="pill ${st.cls}">${st.txt}</span>` : '';
+
+// ---------- Pantallas ----------
+function setTab(t) { TAB = t; render(); scrollTo(0, 0); }
+function render() {
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === TAB));
+  if (TAB === 'mapa') { $('app').innerHTML = ''; renderMap(); return; }
+  $('mapWrap').hidden = true;
+  $('app').innerHTML = TAB === 'paradas' ? vParadas() : TAB === 'ruta' ? vRuta() : vLugares();
+}
+
+function vParadas() {
+  const st = S.settings, stops = S.day.stops;
+  let h = '';
+  if (S.day.date !== today() && stops.length) {
+    h += `<div class="banner warn"><b>Estas paradas son de otro día (${esc(S.day.date)})</b>
+      <div class="btnrow"><button class="btn sm primary" data-act="newday">Empezar día nuevo</button><button class="btn sm" data-act="keepday">Seguir con ellas</button></div></div>`;
+  }
+  h += `<div class="card"><h2>🚚 Salida</h2>
+    <div class="grid2"><div><label style="margin-top:0">Hora de salida</label><input type="time" id="t0" value="${esc(S.day.t0)}"><div class="muted">Vacío = ahora</div></div>
+    <div><label style="margin-top:0">Salgo desde</label><div class="seg"><button data-act="startMode" data-v="gps" class="${st.startMode !== 'base' ? 'on' : ''}">📍 Aquí</button><button data-act="startMode" data-v="base" class="${st.startMode === 'base' ? 'on' : ''}">🏠 Base</button></div></div></div></div>`;
+  h += `<div class="btnrow"><button class="btn primary big" data-act="add">+ Agregar parada</button></div>
+    <div class="btnrow"><button class="btn sm" data-act="paste">📋 Pegar varias direcciones</button><button class="btn sm" data-act="tab" data-t="lugares">🏪 De mis lugares</button></div>`;
+  if (!stops.length) {
+    h += `<div class="card"><h2>¿Cómo funciona?</h2><div class="muted" style="font-size:14px">
+      1. Agrega cada parada. A los <b>negocios</b> ponles su horario (y si cierran a mediodía, el 2º horario).<br>
+      2. Toca <b>Calcular mejor ruta</b>: acomoda el orden para que llegues a los negocios <b>antes de que cierren</b> y des menos vueltas.<br>
+      3. En <b>Ruta</b> ve parada por parada con Google Maps o Waze y marca ✅ al entregar.<br>
+      4. Los negocios se guardan en <b>Mis lugares</b> con su horario: la próxima vez solo búscalos por nombre.</div></div>`;
+    return h;
+  }
+  const neg = stops.filter(s => s.hours && s.hours.length).length, pend = pendStops().length;
+  h += `<div class="card"><h2>Paradas de hoy <span class="muted">${pend} pendientes · ${neg} con horario</span></h2>${stops.map(rowStop).join('')}</div>`;
+  h += `<button class="btn primary full big" data-act="plan">🧭 Calcular mejor ruta</button>`;
+  return h;
+}
+function rowStop(s) {
+  const fl = [];
+  if (s.lat == null) fl.push('<span class="pill bad">Falta ubicación: toca para ponerla</span>');
+  if (s.check) fl.push('<span class="pill warn">Revisa que la ubicación sea correcta</span>');
+  if (closedToday(s)) fl.push('<span class="pill bad">Hoy no abre</span>');
+  if (s.tipo === 'negocio' && !(s.hours && s.hours.length) && s.status === 'pend') fl.push('<span class="pill warn">Ponle su horario</span>');
+  if (s.status === 'ok') fl.push('<span class="pill good">✅ Entregado</span>');
+  if (s.status === 'fail') fl.push(`<span class="pill bad">✖ ${esc(s.failWhy || 'No entregado')}</span>`);
+  if (s.notBefore && s.status === 'pend') fl.push(`<span class="pill info">🔁 Reintentar después de ${fmtT(s.notBefore)}</span>`);
+  const f = lastFail(s), ht = hoursTxt(s.hours), dt = daysTxt(s.days);
+  return `<div class="row ${s.status !== 'pend' ? 'dim' : ''}" data-act="edit" data-id="${s.id}"><div class="ico">${icon(s)}</div><div class="l">
+    <div>${esc(sname(s))}${s.paq > 1 ? ` <span class="muted">· ${s.paq} paq</span>` : ''}</div>
+    ${s.name && s.addr ? `<div class="muted">${esc(s.addr)}</div>` : ''}
+    ${ht ? `<div class="hrs">🕘 ${ht}${dt ? ' · ' + dt : ''}</div>` : ''}
+    ${f ? `<div class="muted warnTxt">⚠️ La última vez: ${esc(f.why)} a las ${fmtT(f.t)} (${DOW[f.dow]})</div>` : ''}
+    ${fl.join(' ')}</div></div>`;
+}
+
+function vRuta() {
+  const pl = S.day.plan, byId = new Map(S.day.stops.map(s => [s.id, s]));
+  if (!pl) return `<div class="card"><h2>Aún no calculas la ruta</h2><p class="muted">Agrega tus paradas (con el horario de los negocios) y toca calcular.</p>
+    <button class="btn primary full big" data-act="plan">🧭 Calcular mejor ruta</button></div>`;
+  const order = pl.order.map(id => byId.get(id)).filter(s => s && s.status === 'pend');
+  const inPlan = new Set(order.map(s => s.id));
+  const pend = pendStops();
+  const fresh = pend.filter(s => !inPlan.has(s.id) && s.lat != null && !closedToday(s));
+  const closed = pend.filter(s => s.lat != null && closedToday(s));
+  const noLoc = pend.filter(s => s.lat == null);
+  let h = '';
+  if (fresh.length) h += `<div class="banner warn"><b>${fresh.length} parada(s) nuevas o pendientes no están en el orden</b><br><button class="btn sm blue" data-act="replan">🔄 Recalcular</button></div>`;
+  const doneN = S.day.stops.filter(s => s.status === 'ok').length;
+  h += `<div class="card"><div class="grid2">
+    <div class="tile"><div class="k">Terminas aprox.</div><div class="v">${order.length ? fmtT(pl.finish) : '—'}</div></div>
+    <div class="tile"><div class="k">Faltan</div><div class="v">${order.length} <span class="muted">paradas</span></div></div>
+    <div class="tile"><div class="k">Manejo</div><div class="v">${fmtDur(pl.drive)}</div></div>
+    <div class="tile"><div class="k">Distancia</div><div class="v">${(pl.dist / 1000).toFixed(1)} km</div></div></div>
+    ${pl.wait > 120 ? `<div class="muted" style="margin-top:8px">Incluye ${fmtDur(pl.wait)} esperando a que abra: ${order.filter(s => (pl.etas[s.id] || {}).wait > 120).map(s => esc(sname(s))).join(', ')}. Si no te conviene esperar, déjalo para otro momento.</div>` : ''}
+    ${doneN ? `<div class="muted" style="margin-top:6px">✅ ${doneN} entregadas hoy</div>` : ''}
+    ${pl.src === 'est' ? `<div class="muted warnTxt" style="margin-top:6px">⚠️ Sin conexión al servidor de mapas: tiempos aproximados.</div>` : ''}</div>`;
+  const late = order.filter(s => (pl.etas[s.id] || {}).lateBy > 0);
+  if (late.length) {
+    h += `<div class="banner bad"><b>⚠️ ${late.length === 1 ? '1 parada no alcanza' : late.length + ' paradas no alcanzan'} su horario</b><br>
+      ${late.map(s => `${icon(s)} ${esc(sname(s))}: llegarías ${fmtT(pl.etas[s.id].arr)}${pl.etas[s.id].close != null ? ', cierra ' + fmtT(pl.etas[s.id].close) : ''}`).join('<br>')}
+      <div class="muted" style="margin-top:6px">Ya es el mejor orden posible. Puedes hacerla la siguiente (tócala → ⏫), llamarles para avisar, o dejarla para mañana.</div></div>`;
+  } else if (order.some(s => s.hours && s.hours.length)) {
+    h += `<div class="banner good">✅ Con este orden llegas a todos los negocios abiertos (con ${S.settings.margin} min de margen).</div>`;
+  }
+  if (closed.length) h += `<div class="banner warn"><b>Hoy no abren (no las incluí):</b><br>${closed.map(s => esc(sname(s))).join('<br>')}</div>`;
+  if (noLoc.length) h += `<div class="banner bad"><b>Sin ubicación (no las incluí):</b><br>${noLoc.map(s => esc(sname(s))).join('<br>')}<br><button class="btn sm" data-act="tab" data-t="paradas">Arreglar</button></div>`;
+
+  if (order.length) {
+    const s = order[0], e = pl.etas[s.id];
+    h += `<div class="card next"><div class="muted">SIGUIENTE · llegas ~${fmtT(e.arr)}</div>
+      <div class="nm">${icon(s)} ${esc(sname(s))}</div>${s.name && s.addr ? `<div class="muted">${esc(s.addr)}</div>` : ''}
+      ${s.hours && s.hours.length ? `<div class="hrs">🕘 ${hoursTxt(s.hours)}</div>` : ''}
+      ${s.note ? `<div class="note">📝 ${esc(s.note)}</div>` : ''}${s.paq > 1 ? `<div class="note">📦 ${s.paq} paquetes</div>` : ''}
+      ${pillH(state(e))}
+      <div class="btnrow"><a class="btn blue" href="${gmaps(s)}" target="_blank" rel="noopener">Google Maps</a><a class="btn" href="${waze(s)}" target="_blank" rel="noopener">Waze</a></div>
+      <div class="btnrow"><button class="btn primary big" data-act="done" data-id="${s.id}">✅ Entregado</button><button class="btn danger big" data-act="fail" data-id="${s.id}">✖ No se pudo</button></div></div>`;
+  } else if (!fresh.length) {
+    h += `<div class="banner good"><b>🎉 Terminaste todas las paradas</b></div>`;
+  }
+  if (order.length > 1) {
+    h += `<div class="card"><h2>Después <span class="muted">toca una para más opciones</span></h2>` + order.slice(1).map((s, i) => {
+      const e = pl.etas[s.id], st = state(e);
+      return `<div class="row" data-act="menu" data-id="${s.id}"><div class="num ${st.cls}">${i + 2}</div><div class="l">
+        <div>${icon(s)} ${esc(sname(s))}</div><div class="muted">~${fmtT(e.arr)}${s.name && s.addr ? ' · ' + esc(s.addr) : ''}</div>${pillH(st)}</div></div>`;
+    }).join('') + `</div>`;
+  }
+  if (order.length || fresh.length) h += `<button class="btn blue full" data-act="replan">🔄 Recalcular desde aquí (con la hora de ahora)</button>`;
+  if (order.length > 1) h += `<a class="btn full" href="${gmapsMulti(order)}" target="_blank" rel="noopener">🗺️ Abrir las próximas ${Math.min(10, order.length)} en Google Maps</a>`;
+  const done = S.day.stops.filter(s => s.status !== 'pend');
+  if (done.length) {
+    h += `<div class="card"><details><summary>Hechas (${done.length})</summary>${done.map(s => `<div class="row dim" style="cursor:default"><div class="ico">${s.status === 'ok' ? '✅' : '✖'}</div><div class="l"><div>${esc(sname(s))}</div>
+      <div class="muted">${s.status === 'ok' ? 'Entregado ' + fmtT(s.doneAt) : esc(s.failWhy || 'No entregado')}</div></div><button class="btn sm" data-act="undo" data-id="${s.id}">Deshacer</button></div>`).join('')}</details></div>`;
+  }
+  return h;
+}
+
+function vLugares() {
+  let h = `<div class="srch" style="margin-top:6px"><input id="lq" placeholder="Buscar en mis lugares" autocomplete="off"><button class="btn primary" data-act="placeNew">+ Nuevo</button></div>`;
+  if (!S.places.length) {
+    h += `<div class="card"><h2>Tus negocios con horario</h2><div class="muted" style="font-size:14px">Aquí se guardan los lugares a los que entregas seguido, con su horario y notas.
+      Cada vez que los encuentres cerrados se anota la hora, para que corrijas su horario y no vuelva a pasar.</div></div>`;
+  }
+  return h + `<div id="lplist">${placesList('')}</div>`;
+}
+function placesList(q) {
+  const n = norm(q), inToday = new Set(pendStops().map(s => s.placeId).filter(Boolean));
+  const list = S.places.filter(p => !n || norm(p.name + ' ' + p.addr + ' ' + p.note).includes(n))
+    .sort((a, b) => (a.tipo === b.tipo ? 0 : a.tipo === 'negocio' ? -1 : 1) || a.name.localeCompare(b.name));
+  if (!list.length) return S.places.length ? '<p class="muted">Sin resultados.</p>' : '';
+  return `<div class="card">` + list.map(p => {
+    const fails = p.fails || [], ht = hoursTxt(p.hours), dt = daysTxt(p.days);
+    return `<div class="row" data-act="placeEdit" data-id="${p.id}"><div class="ico">${icon(p)}</div><div class="l"><div>${esc(p.name || p.addr)}</div>
+      ${p.name && p.addr ? `<div class="muted">${esc(p.addr)}</div>` : ''}
+      ${ht ? `<div class="hrs">🕘 ${ht}${dt ? ' · ' + dt : ''}</div>` : '<div class="muted">Sin horario</div>'}
+      ${fails.length ? `<div class="muted warnTxt">⚠️ No se pudo entregar ${fails.length} ${fails.length === 1 ? 'vez' : 'veces'}: ${fails.slice(-3).map(f => `${DOW[f.dow]} ${fmtT(f.t)}`).join(', ')}</div>` : ''}
+      ${p.lat == null ? '<span class="pill bad">Falta ubicación</span>' : ''}</div>
+      ${inToday.has(p.id) ? '<span class="pill good">En ruta</span>' : `<button class="btn sm primary" data-act="placeAdd" data-id="${p.id}">+ Hoy</button>`}</div>`;
+  }).join('') + `</div>`;
+}
+
+// ---------- Mapa ----------
+let MAP = null, mapLayer = null;
+const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+function mkIcon(cls, txt) { return L.divIcon({ className: '', html: `<div class="mk ${cls}">${txt}</div>`, iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -12] }); }
+function renderMap() {
+  const w = $('mapWrap'); w.hidden = false;
+  if (!window.L) { $('app').innerHTML = '<div class="banner bad">No se pudo cargar el mapa.</div>'; return; }
+  if (!MAP) {
+    MAP = L.map('map');
+    L.tileLayer(TILES, { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(MAP);
+    mapLayer = L.layerGroup().addTo(MAP);
+    MAP.setView([19.4326, -99.1332], 11);
+  }
+  mapLayer.clearLayers();
+  const pl = S.day.plan, byId = new Map(S.day.stops.map(s => [s.id, s])), pts = [];
+  const order = pl ? pl.order.map(id => byId.get(id)).filter(s => s && s.status === 'pend' && s.lat != null) : [];
+  const inPlan = new Set(order.map(s => s.id));
+  const pop = (s, extra) => `<b>${icon(s)} ${esc(sname(s))}</b>${s.name && s.addr ? '<br>' + esc(s.addr) : ''}${extra || ''}<br><a href="${gmaps(s)}" target="_blank" rel="noopener">Ir con Google Maps</a>`;
+  S.day.stops.filter(s => s.lat != null && !inPlan.has(s.id)).forEach(s => {
+    const done = s.status !== 'pend';
+    L.marker([s.lat, s.lng], { icon: mkIcon(done ? 'done' : '', done ? (s.status === 'ok' ? '✓' : '✕') : '•') }).bindPopup(pop(s)).addTo(mapLayer);
+    pts.push([s.lat, s.lng]);
+  });
+  order.forEach((s, i) => {
+    const e = pl.etas[s.id], st = state(e);
+    L.marker([s.lat, s.lng], { icon: mkIcon(st.cls, i + 1), zIndexOffset: 1000 - i })
+      .bindPopup(pop(s, `<br>Llegas ~${fmtT(e.arr)}${st.txt ? '<br>' + st.txt : ''}`)).addTo(mapLayer);
+    pts.push([s.lat, s.lng]);
+  });
+  const st = S.day.lastPos || (pl && pl.start);
+  if (st) { L.marker([st.lat, st.lng], { icon: mkIcon('start', '🚚') }).bindPopup(esc(st.label || 'Salida')).addTo(mapLayer); pts.push([st.lat, st.lng]); }
+  if (lastFix) L.marker([lastFix.lat, lastFix.lng], { icon: L.divIcon({ className: '', html: '<div class="mk me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }) }).addTo(mapLayer);
+  setTimeout(() => { MAP.invalidateSize(); if (pts.length) MAP.fitBounds(pts, { padding: [30, 30], maxZoom: 16 }); }, 60);
+  if (order.length) loadGeom(st, order).then(line => { if (TAB === 'mapa' && line && line.length > 1) L.polyline(line, { color: '#3987e5', weight: 5, opacity: .8 }).addTo(mapLayer); });
+}
+async function loadGeom(start, order) {
+  const pts = [start, ...order]; if (S.settings.endBase && S.settings.base) pts.push(S.settings.base);
+  const sig = pts.map(pkey).join(';');
+  if (geomCache && geomCache.sig === sig) return geomCache.line;
+  let line = [];
+  try {
+    for (let i = 0; i < pts.length - 1; i += 24) {
+      const seg = pts.slice(i, i + 25);
+      const j = await fetchJSON(`${OSRM}/route/v1/driving/${seg.map(p => p.lng.toFixed(6) + ',' + p.lat.toFixed(6)).join(';')}?overview=full&geometries=geojson`);
+      line = line.concat(j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]));
+    }
+  } catch (e) { line = pts.map(p => [p.lat, p.lng]); }
+  geomCache = { sig, line };
+  return line;
+}
+
+// Elegir un punto tocando el mapa
+let PICK = null, pickMk = null, pickCb = null;
+function openPicker(center, cb) {
+  if (!window.L) { toast('El mapa no está disponible'); return; }
+  pickCb = cb;
+  const d = $('dlg2');
+  d.innerHTML = `<h3>Toca el lugar en el mapa</h3><div class="muted">Acércate con dos dedos y toca exactamente la entrada.</div><div id="pickMap"></div>
+    <div class="dlgbtns"><button class="btn" data-act="pickCancel">Cancelar</button><button class="btn primary" data-act="pickOk">Usar este punto</button></div>`;
+  d.showModal();
+  PICK = L.map('pickMap').setView(center ? [center.lat, center.lng] : [19.4326, -99.1332], center ? 16 : 11);
+  L.tileLayer(TILES, { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(PICK);
+  pickMk = null;
+  if (center && center.exact) pickMk = L.marker([center.lat, center.lng], { icon: mkIcon('', '📍') }).addTo(PICK);
+  PICK.on('click', e => { if (pickMk) pickMk.setLatLng(e.latlng); else pickMk = L.marker(e.latlng, { icon: mkIcon('', '📍') }).addTo(PICK); });
+  setTimeout(() => PICK.invalidateSize(), 80);
+}
+function closePicker() { if (PICK) { PICK.remove(); PICK = null; } $('dlg2').close(); }
+
+// ---------- Editor de parada / lugar ----------
+function openEditor(o) {
+  let b = null;
+  if (o.mode === 'stop' && o.id) b = S.day.stops.find(s => s.id === o.id);
+  if (o.mode === 'place' && o.id) b = S.places.find(p => p.id === o.id);
+  b = JSON.parse(JSON.stringify(b || {}));
+  ED = { mode: o.mode, id: o.id || null, placeId: o.mode === 'place' ? (o.id || null) : (b.placeId || null),
+    name: b.name || '', addr: b.addr || '', lat: b.lat ?? null, lng: b.lng ?? null, tipo: b.tipo || 'casa',
+    hours: b.hours && b.hours.length ? b.hours : [], days: b.days && b.days.length === 7 ? b.days : [true, true, true, true, true, true, true],
+    note: b.note || '', paq: b.paq || '', keep: o.mode === 'place' || !!b.placeId ? true : null, q: '', results: [], after: o.after || null };
+  renderEditor();
+  if (!$('dlg').open) $('dlg').showModal();
+}
+function syncED() {
+  const E = ED; if (!E) return;
+  const v = id => $(id) ? $(id).value : null;
+  if (v('edName') != null) E.name = v('edName');
+  if (v('edNote') != null) E.note = v('edNote');
+  if (v('edPaq') != null) E.paq = v('edPaq');
+  if (v('edQ') != null) E.q = v('edQ');
+  E.hours.forEach((w, i) => { if ($('edA' + i)) { w.a = $('edA' + i).value; w.b = $('edB' + i).value; } });
+  if ($('edKeep')) E.keep = $('edKeep').checked;
+}
+function renderEditor() {
+  const E = ED, isStop = E.mode === 'stop', hasH = E.hours.length > 0, keep = E.keep ?? (E.tipo === 'negocio');
+  let h = `<h3>${E.id ? 'Editar' : 'Nueva'} ${isStop ? 'parada' : 'lugar'}</h3><label>¿Dónde es?</label>`;
+  if (E.lat != null) {
+    h += `<div class="locbox"><span>📍 ${esc(E.addr || (E.lat.toFixed(5) + ', ' + E.lng.toFixed(5)))}</span><span style="display:flex;gap:6px"><button class="btn sm" data-act="edMap">Ajustar</button><button class="btn sm" data-act="edClearLoc">Cambiar</button></span></div>`;
+  } else {
+    h += `<div class="srch"><input id="edQ" placeholder="Negocio guardado, dirección o link de Maps" value="${esc(E.q)}" enterkeyhint="search" autocomplete="off"><button class="btn blue" data-act="edSearch">Buscar</button></div>
+      <div id="edRes">${edResults()}</div>
+      <div class="btnrow"><button class="btn sm" data-act="edGps">📍 Estoy aquí</button><button class="btn sm" data-act="edMap">🗺️ Elegir en el mapa</button></div>`;
+  }
+  h += `<label>Nombre (negocio o cliente)</label><input id="edName" value="${esc(E.name)}" placeholder="Ej. Papelería Lupita">
+    <div class="seg" style="margin-top:12px"><button data-act="edTipo" data-v="casa" class="${E.tipo === 'casa' ? 'on' : ''}">🏠 Casa</button><button data-act="edTipo" data-v="negocio" class="${E.tipo === 'negocio' ? 'on' : ''}">🏪 Negocio</button></div>
+    <label class="chk"><input type="checkbox" id="edHasH" ${hasH ? 'checked' : ''}> Tiene horario (abre / cierra)</label>`;
+  if (hasH) {
+    E.hours.forEach((w, i) => {
+      h += `<div class="hrow"><span>${i ? 'y de' : 'Abre'}</span><input type="time" id="edA${i}" value="${esc(w.a)}"><span>a</span><input type="time" id="edB${i}" value="${esc(w.b)}">${i ? `<button class="btn sm danger" data-act="edWinDel" data-i="${i}">✕</button>` : ''}</div>`;
+    });
+    if (E.hours.length < 2) h += `<button class="btn sm" style="margin-top:8px" data-act="edWin2">+ Cierra a mediodía (agregar 2º horario)</button>`;
+    h += `<label>Días que abre</label><div class="chips">${DOW.map((d, i) => `<button data-act="edDay" data-i="${i}" class="${E.days[i] ? 'on' : ''}">${d}</button>`).join('')}</div>`;
+  }
+  if (isStop) h += `<label>Paquetes</label><input id="edPaq" type="number" inputmode="numeric" min="1" value="${esc(E.paq)}" placeholder="1">`;
+  h += `<label>Nota</label><input id="edNote" value="${esc(E.note)}" placeholder="Ej. entregar en bodega, preguntar por Don Juan">`;
+  if (isStop) h += `<label class="chk"><input type="checkbox" id="edKeep" ${keep ? 'checked' : ''}> Guardar en Mis lugares (la próxima vez ya tendrá su horario)</label>`;
+  const p = E.placeId ? S.places.find(x => x.id === E.placeId) : null;
+  if (p && p.fails && p.fails.length) {
+    h += `<div class="banner warn"><b>Veces que no se pudo entregar</b><br>${p.fails.slice(-5).reverse().map(f => `${DOW[f.dow]} ${esc(f.d)} a las ${fmtT(f.t)}: ${esc(f.why)}`).join('<br>')}
+      <div class="muted">Si siempre está cerrado a cierta hora, ajusta su horario arriba.</div></div>`;
+  }
+  h += `<div class="dlgbtns"><button class="btn" data-act="close">Cancelar</button>${E.id ? '<button class="btn danger" data-act="edDelete">Borrar</button>' : ''}<button class="btn primary" data-act="edSave">Guardar</button></div>`;
+  $('dlg').innerHTML = h;
+}
+function localMatches(q) {
+  const n = norm(q); if (n.length < 2) return [];
+  return S.places.filter(p => norm(p.name + ' ' + p.addr).includes(n)).slice(0, 5).map(p => ({ type: 'place', p }));
+}
+function edResults() {
+  const R = ED.results; if (!R.length) return '';
+  return `<div class="res">` + R.map((r, i) => r.type === 'place'
+    ? `<div data-act="edPick" data-i="${i}">⭐ ${icon(r.p)} <b>${esc(r.p.name || r.p.addr)}</b><small>${esc(r.p.addr)}${r.p.hours && r.p.hours.length ? ' · 🕘 ' + hoursTxt(r.p.hours) : ''}</small></div>`
+    : `<div data-act="edPick" data-i="${i}">📍 ${esc(r.label)}</div>`).join('') + `</div>`;
+}
+function updResults() { if ($('edRes')) $('edRes').innerHTML = edResults(); }
+function setLoc(lat, lng, addr) {
+  ED.lat = lat; ED.lng = lng; ED.addr = addr || ''; ED.results = []; renderEditor();
+  if (!addr) reverse(lat, lng).then(a => { if (ED && ED.lat === lat && a) { ED.addr = a; syncED(); renderEditor(); } });
+}
+function saveEditor() {
+  syncED();
+  const E = ED;
+  if (!E.name.trim() && !E.addr) { toast('Pon un nombre o una dirección'); return; }
+  if (E.hours.some(w => !w.a || !w.b)) { toast('Completa la hora en que abre y cierra'); return; }
+  if (E.hours.length && !E.days.some(Boolean)) { toast('Marca al menos un día que abre'); return; }
+  const hours = E.hours.map(w => ({ a: w.a, b: w.b })).sort((x, y) => hm2s(x.a) - hm2s(y.a));
+  const data = { name: E.name.trim(), addr: E.addr, lat: E.lat, lng: E.lng, tipo: E.tipo, hours, days: hours.length ? E.days.slice() : null, note: E.note.trim() };
+  if (E.mode === 'place' || E.keep) {
+    let p = E.placeId && S.places.find(x => x.id === E.placeId);
+    if (p) Object.assign(p, data); else { p = { id: uid(), ...data, fails: [] }; S.places.push(p); }
+    E.placeId = p.id;
+    S.day.stops.forEach(s => { if (s.placeId === p.id && s.status === 'pend' && s.id !== E.id) Object.assign(s, data); });
+  }
+  if (E.mode === 'stop') {
+    const extra = { paq: +E.paq || null, placeId: E.placeId, check: false };
+    const s = E.id && S.day.stops.find(x => x.id === E.id);
+    if (s) Object.assign(s, data, extra);
+    else { if (S.day.date !== today() && !S.day.stops.length) S.day.date = today(); S.day.stops.push({ id: uid(), ...data, ...extra, status: 'pend' }); }
+  }
+  save(); $('dlg').close();
+  if (E.lat == null) toast('Guardado, pero falta su ubicación');
+  else toast(E.id ? 'Guardado' : (E.mode === 'stop' ? 'Parada agregada' : 'Lugar guardado'));
+  ED = null; render();
+}
+
+// ---------- Pegar varias direcciones ----------
+function findPlace(line) {
+  const n = norm(line);
+  return S.places.find(p => { const pn = norm(p.name), pa = norm(p.addr);
+    return (pn.length >= 4 && (n === pn || n.includes(pn))) || (pa.length >= 10 && n.length >= 10 && (n === pa || pa.includes(n))); });
+}
+function openPaste() {
+  $('dlg').innerHTML = `<h3>Pegar varias direcciones</h3><div class="muted">Una por renglón. Si el nombre coincide con uno de Mis lugares, se agrega con su horario.</div>
+    <textarea id="pasteTxt" placeholder="Av. Juárez 45, Centro, Toluca&#10;Papelería Lupita&#10;19.4326, -99.1332"></textarea>
+    <div id="pasteProg" class="muted"></div>
+    <div class="dlgbtns"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="pasteGo">Agregar</button></div>`;
+  $('dlg').showModal();
+}
+async function doPaste() {
+  const lines = $('pasteTxt').value.split(/\n+/).map(x => x.trim()).filter(Boolean);
+  if (!lines.length) return;
+  if (S.day.date !== today() && !S.day.stops.length) S.day.date = today();
+  const btn = document.querySelector('[data-act="pasteGo"]'); btn.disabled = true;
+  let ok = 0, rev = 0, bad = 0, lastNet = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    $('pasteProg').textContent = `Buscando ${i + 1} de ${lines.length}: ${line}`;
+    const p = findPlace(line), c = parseCoords(line);
+    let s = { id: uid(), name: line, addr: '', lat: null, lng: null, tipo: 'casa', hours: [], days: null, note: '', paq: null, status: 'pend' };
+    if (p) { s = { ...s, name: p.name, addr: p.addr, lat: p.lat, lng: p.lng, tipo: p.tipo, hours: p.hours, days: p.days, note: p.note, placeId: p.id }; ok++; }
+    else if (c) { s.lat = c.lat; s.lng = c.lng; s.name = ''; s.addr = line; ok++; }
+    else {
+      const wait = 1100 - (Date.now() - lastNet); if (wait > 0) await sleep(wait);
+      lastNet = Date.now();
+      const r = await geocode(line);
+      if (r && r.length) { s.lat = r[0].lat; s.lng = r[0].lng; s.addr = r[0].label; s.check = true; if (r[0].shop) s.tipo = 'negocio'; rev++; }
+      else bad++;
+    }
+    S.day.stops.push(s); save();
+  }
+  $('dlg').close(); render();
+  toast(`${lines.length} agregadas` + (rev ? ` · ${rev} para revisar` : '') + (bad ? ` · ${bad} sin ubicación` : ''), 4500);
+}
+
+// ---------- Entregas ----------
+function logFail(s, why) {
+  s.failWhy = why;
+  const p = placeOf(s);
+  if (p) p.fails = (p.fails || []).concat({ d: today(), t: nowSec(), dow: new Date().getDay(), why }).slice(-10);
+  if (s.lat != null) S.day.lastPos = { lat: s.lat, lng: s.lng, label: 'Última parada' };
+}
+function markDone(id) {
+  const s = S.day.stops.find(x => x.id === id); if (!s) return;
+  s.status = 'ok'; s.doneAt = nowSec(); s.notBefore = null;
+  if (s.lat != null) S.day.lastPos = { lat: s.lat, lng: s.lng, label: 'Última entrega' };
+  save();
+  const left = pendStops().length;
+  toast(left ? `✅ Entregado · faltan ${left}` : '🎉 ¡Terminaste!');
+  retime().catch(() => render());
+}
+function openFail(id) {
+  const s = S.day.stops.find(x => x.id === id); if (!s) return;
+  FAILWHY = s.tipo === 'negocio' ? 'Cerrado' : 'No había nadie';
+  const now = nowSec();
+  const reopen = (s.hours || []).map(w => hm2s(w.a)).filter(a => a > now + 300).sort((a, b) => a - b)[0];
+  $('dlg').innerHTML = `<h3>No se pudo entregar</h3><div class="muted">${icon(s)} ${esc(sname(s))}</div>
+    <label>¿Qué pasó?</label><div class="chips" id="whyChips">${['Cerrado', 'No había nadie', 'Dirección mal', 'Otro'].map(w => `<button data-act="why" data-v="${w}" class="${w === FAILWHY ? 'on' : ''}">${w}</button>`).join('')}</div>
+    <label>¿Qué hago con esta parada?</label>
+    ${reopen ? `<button class="btn full blue" data-act="failRetry" data-id="${id}" data-at="${reopen}">🔁 Intentar cuando vuelva a abrir (${fmtT(reopen)})</button>` : ''}
+    <button class="btn full" data-act="failRetry" data-id="${id}" data-at="${now + 1800}">🔁 Volver en 30 min</button>
+    <button class="btn full" data-act="failRetry" data-id="${id}" data-at="${now + 3600}">🔁 Volver en 1 hora</button>
+    <button class="btn full danger" data-act="failDrop" data-id="${id}">❌ Ya no hoy (quitar de la ruta)</button>
+    <button class="btn full" data-act="failFix" data-id="${id}">✏️ Su horario está mal: corregirlo</button>
+    <div class="dlgbtns"><button class="btn" data-act="close">Cancelar</button></div>`;
+  $('dlg').showModal();
+}
+function openMenu(id) {
+  const s = S.day.stops.find(x => x.id === id), e = S.day.plan && S.day.plan.etas[id]; if (!s) return;
+  $('dlg').innerHTML = `<h3>${icon(s)} ${esc(sname(s))}</h3>${s.name && s.addr ? `<div class="muted">${esc(s.addr)}</div>` : ''}
+    ${s.hours && s.hours.length ? `<div class="hrs">🕘 ${hoursTxt(s.hours)}</div>` : ''}${s.note ? `<div class="note">📝 ${esc(s.note)}</div>` : ''}
+    ${e ? `<div class="muted" style="margin-top:6px">Llegas ~${fmtT(e.arr)}</div>${pillH(state(e))}` : ''}
+    <div class="btnrow"><a class="btn blue" href="${gmaps(s)}" target="_blank" rel="noopener">Google Maps</a><a class="btn" href="${waze(s)}" target="_blank" rel="noopener">Waze</a></div>
+    <div class="btnrow"><button class="btn primary" data-act="done" data-id="${id}">✅ Entregado</button><button class="btn danger" data-act="fail" data-id="${id}">✖ No se pudo</button></div>
+    <button class="btn full" data-act="first" data-id="${id}">⏫ Hacerla la siguiente</button>
+    <button class="btn full" data-act="edit" data-id="${id}">✏️ Editar</button>
+    <div class="dlgbtns"><button class="btn" data-act="close">Cerrar</button></div>`;
+  $('dlg').showModal();
+}
+
+// ---------- Ajustes ----------
+function openSettings() {
+  const st = S.settings;
+  $('dlg').innerHTML = `<h3>⚙️ Ajustes de ruta</h3>
+    <div class="grid2"><div><label>Min. por entrega (casa)</label><input id="sCasa" type="number" inputmode="numeric" value="${st.svcCasa}"></div>
+    <div><label>Min. por entrega (negocio)</label><input id="sNeg" type="number" inputmode="numeric" value="${st.svcNeg}"></div></div>
+    <label>Llegar a los negocios al menos … antes de que cierren</label>
+    <select id="sMargin">${[0, 5, 10, 15, 20, 30, 45].map(v => `<option value="${v}" ${v === st.margin ? 'selected' : ''}>${v} min</option>`).join('')}</select>
+    <label>Tráfico</label>
+    <select id="sTraffic">${[[1, 'Ligero'], [1.15, 'Poco'], [1.3, 'Normal'], [1.5, 'Pesado'], [1.8, 'Hora pico']].map(([v, t]) => `<option value="${v}" ${v === st.traffic ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <div class="hint muted">Si siempre llegas más tarde de lo que dice la app, sube el tráfico.</div>
+    <label>Mi base (bodega o casa)</label>
+    <div class="locbox"><span>${st.base ? '🏠 ' + esc(st.base.label || 'Guardada') : 'Sin base'}</span></div>
+    <div class="btnrow"><button class="btn sm" data-act="baseGps">📍 Usar donde estoy</button><button class="btn sm" data-act="baseMap">🗺️ Elegir en mapa</button>${st.base ? '<button class="btn sm danger" data-act="baseDel">Quitar</button>' : ''}</div>
+    <label class="chk"><input type="checkbox" id="sEnd" ${st.endBase ? 'checked' : ''}> Terminar la ruta regresando a mi base</label>
+    <label>Respaldo</label>
+    <div class="btnrow"><button class="btn sm" data-act="backup">⬇️ Descargar respaldo</button><label class="btn sm" style="margin:0">⬆️ Cargar respaldo<input type="file" id="restoreFile" accept=".json,application/json" hidden></label></div>
+    <div class="dlgbtns"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="setSave">Guardar</button></div>`;
+  $('dlg').showModal();
+}
+function readSettings() {
+  const st = S.settings;
+  st.svcCasa = Math.max(0, +$('sCasa').value || 0); st.svcNeg = Math.max(0, +$('sNeg').value || 0);
+  st.margin = +$('sMargin').value; st.traffic = +$('sTraffic').value; st.endBase = $('sEnd').checked;
+}
+function setBase(lat, lng, label) { S.settings.base = { lat, lng, label }; save(); if ($('dlg').open) { readSettings(); openSettings(); } toast('Base guardada'); }
+
+// ---------- Acciones ----------
+const ACT = {
+  tab: d => setTab(d.t),
+  close: () => { $('dlg').close(); ED = null; },
+  add: () => openEditor({ mode: 'stop' }),
+  edit: d => openEditor({ mode: 'stop', id: d.id }),
+  paste: () => openPaste(),
+  pasteGo: () => doPaste(),
+  plan: () => plan(false),
+  replan: () => plan(true),
+  done: d => { if ($('dlg').open) $('dlg').close(); markDone(d.id); },
+  fail: d => openFail(d.id),
+  menu: d => openMenu(d.id),
+  why: (d, el) => { FAILWHY = d.v; el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); },
+  failRetry: d => {
+    const s = S.day.stops.find(x => x.id === d.id); logFail(s, FAILWHY); s.notBefore = +d.at; save(); $('dlg').close();
+    plan(true, s.lat != null ? { lat: s.lat, lng: s.lng, label: 'Aquí' } : null);
+  },
+  failDrop: d => {
+    const s = S.day.stops.find(x => x.id === d.id); logFail(s, FAILWHY); s.status = 'fail'; save(); $('dlg').close();
+    retime().catch(() => render());
+  },
+  failFix: d => {
+    const s = S.day.stops.find(x => x.id === d.id); logFail(s, FAILWHY); save();
+    openEditor(s.placeId ? { mode: 'place', id: s.placeId } : { mode: 'stop', id: s.id });
+    if (!ED.hours.length) { ED.hours = [{ a: '09:00', b: '18:00' }]; ED.tipo = 'negocio'; renderEditor(); }
+  },
+  undo: d => {
+    const s = S.day.stops.find(x => x.id === d.id); s.status = 'pend'; s.failWhy = ''; s.notBefore = null; delete s.doneAt;
+    if (S.day.plan) S.day.plan.order.unshift(s.id);
+    save(); retime().catch(() => render());
+  },
+  first: d => {
+    const pl = S.day.plan; if (!pl) return;
+    pl.order = [d.id, ...pl.order.filter(x => x !== d.id)]; $('dlg').close(); save();
+    retime().catch(() => render()); toast('Movida al principio');
+  },
+  newday: () => { S.day = DEF().day; save(); render(); },
+  keepday: () => { S.day.date = today(); save(); render(); },
+  startMode: d => {
+    if (d.v === 'base' && !S.settings.base) { toast('Primero guarda tu base en Ajustes'); openSettings(); return; }
+    S.settings.startMode = d.v; save(); render();
+  },
+  settings: () => openSettings(),
+  setSave: () => { readSettings(); save(); $('dlg').close(); toast('Ajustes guardados'); render(); },
+  baseGps: () => gps().then(p => setBase(p.lat, p.lng, 'Mi ubicación guardada')).catch(() => toast('No pude leer tu ubicación')),
+  baseMap: () => { const c = S.settings.base || nearPoint(); openPicker(c, (lat, lng) => setBase(lat, lng, 'Punto en el mapa')); },
+  baseDel: () => { S.settings.base = null; if (S.settings.startMode === 'base') S.settings.startMode = 'gps'; save(); readSettings(); openSettings(); },
+  backup: () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }));
+    a.download = `mi-ruta-respaldo-${today()}.json`; a.click();
+  },
+  placeNew: () => openEditor({ mode: 'place' }),
+  placeEdit: d => openEditor({ mode: 'place', id: d.id }),
+  placeAdd: d => {
+    const p = S.places.find(x => x.id === d.id); if (!p) return;
+    if (S.day.date !== today() && !S.day.stops.length) S.day.date = today();
+    S.day.stops.push({ id: uid(), name: p.name, addr: p.addr, lat: p.lat, lng: p.lng, tipo: p.tipo, hours: p.hours, days: p.days, note: p.note, paq: null, placeId: p.id, status: 'pend' });
+    save(); toast('Agregado a las paradas de hoy');
+    $('lplist').innerHTML = placesList($('lq') ? $('lq').value : '');
+  },
+  // editor
+  edTipo: d => { syncED(); ED.tipo = d.v; if (d.v === 'negocio') { ED.keep = true; if (!ED.hours.length) ED.hours = [{ a: '09:00', b: '18:00' }]; } renderEditor(); },
+  edDay: d => { syncED(); ED.days[+d.i] = !ED.days[+d.i]; renderEditor(); },
+  edWin2: () => {
+    syncED(); const w = ED.hours[0];
+    if (w && w.b && hm2s(w.b) > hm2s('15:00')) { ED.hours = [{ a: w.a, b: '14:00' }, { a: '16:00', b: w.b }]; }
+    else ED.hours.push({ a: '16:00', b: '19:00' });
+    renderEditor();
+  },
+  edWinDel: d => { syncED(); ED.hours.splice(+d.i, 1); renderEditor(); },
+  edClearLoc: () => { syncED(); ED.lat = ED.lng = null; ED.addr = ''; renderEditor(); setTimeout(() => $('edQ') && $('edQ').focus(), 50); },
+  edGps: () => { syncED(); toast('Buscando tu ubicación…'); gps().then(p => setLoc(p.lat, p.lng, '')).catch(() => toast('No pude leer tu ubicación. Revisa el permiso de ubicación.')); },
+  edMap: () => {
+    syncED();
+    const c = ED.lat != null ? { lat: ED.lat, lng: ED.lng, exact: true } : nearPoint();
+    openPicker(c, (lat, lng) => setLoc(lat, lng, ''));
+  },
+  edSearch: async () => {
+    syncED(); const q = ED.q.trim(); if (!q) return;
+    const c = parseCoords(q);
+    if (c) { setLoc(c.lat, c.lng, ''); return; }
+    if (isShortLink(q)) { toast('Ese link corto no trae coordenadas: ábrelo en Maps, mantén presionado el punto y copia las coordenadas', 6000); return; }
+    $('edRes').innerHTML = '<div class="muted" style="padding:8px">Buscando…</div>';
+    const r = await geocode(q);
+    if (!ED) return;
+    ED.results = localMatches(q).concat((r || []).map(x => ({ type: 'geo', ...x })));
+    updResults();
+    if (!ED.results.length) $('edRes').innerHTML = `<div class="muted" style="padding:8px">${r ? 'No encontré esa dirección. Prueba con calle, número y colonia, o elige en el mapa.' : 'Sin internet para buscar. Usa "Estoy aquí" o el mapa.'}</div>`;
+  },
+  edPick: d => {
+    syncED(); const r = ED.results[+d.i]; if (!r) return;
+    if (r.type === 'place') {
+      const p = r.p;
+      Object.assign(ED, { name: p.name, addr: p.addr, lat: p.lat, lng: p.lng, tipo: p.tipo, hours: JSON.parse(JSON.stringify(p.hours || [])),
+        days: p.days ? p.days.slice() : [true, true, true, true, true, true, true], note: p.note, placeId: p.id, keep: true, results: [] });
+      renderEditor();
+    } else {
+      if (!ED.name && r.name) ED.name = r.name;
+      if (r.shop && ED.tipo === 'casa' && !ED.hours.length) { ED.tipo = 'negocio'; ED.hours = [{ a: '09:00', b: '18:00' }]; }
+      setLoc(r.lat, r.lng, r.label);
+    }
+  },
+  edSave: () => saveEditor(),
+  edDelete: () => {
+    const E = ED;
+    if (!confirm(E.mode === 'stop' ? '¿Borrar esta parada?' : '¿Borrar este lugar de Mis lugares?')) return;
+    if (E.mode === 'stop') { S.day.stops = S.day.stops.filter(s => s.id !== E.id); if (S.day.plan) S.day.plan.order = S.day.plan.order.filter(x => x !== E.id); }
+    else { S.places = S.places.filter(p => p.id !== E.id); S.day.stops.forEach(s => { if (s.placeId === E.id) s.placeId = null; }); }
+    save(); $('dlg').close(); ED = null; render();
+  },
+  pickOk: () => { if (!pickMk) { toast('Toca el mapa primero'); return; } const ll = pickMk.getLatLng(), cb = pickCb; closePicker(); cb(ll.lat, ll.lng); },
+  pickCancel: () => closePicker()
+};
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const f = ACT[el.dataset.act]; if (!f) return;
+  e.preventDefault(); f(el.dataset, el, e);
+});
+$('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 't0') { S.day.t0 = t.value; save(); }
+  if (t.id === 'edHasH') { syncED(); ED.hours = t.checked ? [{ a: '09:00', b: '18:00' }] : []; renderEditor(); }
+  if (t.id === 'restoreFile' && t.files[0]) {
+    t.files[0].text().then(txt => {
+      const d = JSON.parse(txt);
+      if (!d || !Array.isArray(d.places) || !d.day) throw new Error('archivo no válido');
+      if (!confirm(`¿Reemplazar tus datos con este respaldo? (${d.places.length} lugares)`)) return;
+      localStorage.setItem(KEY, JSON.stringify(d)); S = load(); $('dlg').close(); render(); toast('Respaldo cargado');
+    }).catch(err => toast('No se pudo cargar: ' + err.message));
+  }
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'edQ' && ED) { ED.q = e.target.value; ED.results = localMatches(ED.q); updResults(); }
+  if (e.target.id === 'lq') $('lplist').innerHTML = placesList(e.target.value);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'edQ') { e.preventDefault(); ACT.edSearch(); } });
+$('dlg').addEventListener('close', () => { ED = null; });
+
+if (S.day.plan && S.day.date === today() && pendStops().length) TAB = 'ruta';
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>

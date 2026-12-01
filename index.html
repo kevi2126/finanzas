@@ -452,6 +452,7 @@ function vInicio(){
     ${Object.entries(md.porCat).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="row"><span>${GASTO_CATS[c]||c}</span><span>${fmt0(v)} <span class="muted">${md.gastos?(v/md.gastos*100).toFixed(0):0}%</span></span></div>`).join('')}</div>`;
   h+=`<div class="card"><h2>📊 Últimas 8 semanas</h2><div id="chart"></div><div class="legend"><span><i style="background:var(--inc)"></i>Ingresos</span><span><i style="background:var(--exp)"></i>Salidas de dinero</span></div></div>`;
   h+=`<div class="card"><h2>🩺 Salud financiera</h2>${s.items.map(x=>`<div class="row"><div class="l"><div><b>${x.k}</b></div><div class="muted">${x.d}</div></div>${pill(x.l)}</div>`).join('')}</div>`;
+  h+=`<a class="btn full blue" href="ruta.html" style="display:block;text-decoration:none">🧭 Planear mi ruta (negocios con horario)</a>`;
   h+=`<button class="btn full" data-act="tab" data-t="ajustes">⚙️ Ajustes, sincronización y respaldo</button>`;
   return h;
 }
