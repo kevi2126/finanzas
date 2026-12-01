@@ -40,6 +40,11 @@ main{padding:6px 12px 20px;max-width:640px;margin:0 auto}
 .ico{font-size:20px;line-height:1.2}
 .hrs{font-size:13px;color:var(--t2);margin-top:2px}
 .warnTxt{color:var(--warn)}
+.tag{display:inline-block;background:#f0efec;color:#0d1117;border-radius:6px;padding:0 6px;font-weight:800;font-size:.9em;margin-right:4px}
+.zone{border-left:4px solid var(--inc);padding-left:10px;margin:14px 0}
+.zone h4{margin:0 0 4px;font-size:15px}
+.zone .it{display:flex;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line);font-size:14px}
+.zone .it:last-child{border-bottom:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .tile{background:var(--card2);border-radius:12px;padding:10px}
 .tile .v{font-size:19px;font-weight:700}
@@ -150,7 +155,7 @@ const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const OSRM = 'https://router.project-osrm.org';
 const MX_BBOX = '-118.5,14.4,-86.6,32.8';
 const DEF = () => ({
-  settings: { svcCasa: 3, svcNeg: 5, margin: 15, traffic: 1.3, startMode: 'gps', base: null, endBase: false },
+  settings: { svcCasa: 3, svcNeg: 5, margin: 15, traffic: 1.3, startMode: 'gps', base: null, endBase: false, vehicle: 'auto' },
   places: [],
   day: { date: today(), t0: '', stops: [], plan: null, lastPos: null }
 });
@@ -187,6 +192,7 @@ function toast(t, ms = 2800) { const el = $('toast'); el.textContent = t; el.sty
 function busy(t) { if (t) { $('busyTxt').textContent = t; $('busy').hidden = false; } else $('busy').hidden = true; }
 const sname = s => s.name || s.addr || 'Sin nombre';
 const icon = s => s.tipo === 'negocio' ? '🏪' : '🏠';
+const tag = s => s.ml ? `<span class="tag">${esc(s.ml)}</span>` : '';
 const gmaps = s => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}&travelmode=driving`;
 const waze = s => `https://waze.com/ul?ll=${s.lat},${s.lng}&navigate=yes`;
 function gmapsMulti(list) {
@@ -455,7 +461,7 @@ function rowStop(s) {
   if (s.notBefore && s.status === 'pend') fl.push(`<span class="pill info">🔁 Reintentar después de ${fmtT(s.notBefore)}</span>`);
   const f = lastFail(s), ht = hoursTxt(s.hours), dt = daysTxt(s.days);
   return `<div class="row ${s.status !== 'pend' ? 'dim' : ''}" data-act="edit" data-id="${s.id}"><div class="ico">${icon(s)}</div><div class="l">
-    <div>${esc(sname(s))}${s.paq > 1 ? ` <span class="muted">· ${s.paq} paq</span>` : ''}</div>
+    <div>${tag(s)}${esc(sname(s))}${s.paq > 1 ? ` <span class="muted">· ${s.paq} paq</span>` : ''}</div>
     ${s.name && s.addr ? `<div class="muted">${esc(s.addr)}</div>` : ''}
     ${ht ? `<div class="hrs">🕘 ${ht}${dt ? ' · ' + dt : ''}</div>` : ''}
     ${f ? `<div class="muted warnTxt">⚠️ La última vez: ${esc(f.why)} a las ${fmtT(f.t)} (${DOW[f.dow]})</div>` : ''}
@@ -483,6 +489,7 @@ function vRuta() {
     ${pl.wait > 120 ? `<div class="muted" style="margin-top:8px">Incluye ${fmtDur(pl.wait)} esperando a que abra: ${order.filter(s => (pl.etas[s.id] || {}).wait > 120).map(s => esc(sname(s))).join(', ')}. Si no te conviene esperar, déjalo para otro momento.</div>` : ''}
     ${doneN ? `<div class="muted" style="margin-top:6px">✅ ${doneN} entregadas hoy</div>` : ''}
     ${pl.src === 'est' ? `<div class="muted warnTxt" style="margin-top:6px">⚠️ Sin conexión al servidor de mapas: tiempos aproximados.</div>` : ''}</div>`;
+  if (order.length > 1) h += `<button class="btn full" data-act="load">📦 Cómo acomodar los paquetes en el carro</button>`;
   const late = order.filter(s => (pl.etas[s.id] || {}).lateBy > 0);
   if (late.length) {
     h += `<div class="banner bad"><b>⚠️ ${late.length === 1 ? '1 parada no alcanza' : late.length + ' paradas no alcanzan'} su horario</b><br>
@@ -497,7 +504,7 @@ function vRuta() {
   if (order.length) {
     const s = order[0], e = pl.etas[s.id];
     h += `<div class="card next"><div class="muted">SIGUIENTE · llegas ~${fmtT(e.arr)}</div>
-      <div class="nm">${icon(s)} ${esc(sname(s))}</div>${s.name && s.addr ? `<div class="muted">${esc(s.addr)}</div>` : ''}
+      <div class="nm">${tag(s)}${icon(s)} ${esc(sname(s))}</div>${s.name && s.addr ? `<div class="muted">${esc(s.addr)}</div>` : ''}
       ${s.hours && s.hours.length ? `<div class="hrs">🕘 ${hoursTxt(s.hours)}</div>` : ''}
       ${s.note ? `<div class="note">📝 ${esc(s.note)}</div>` : ''}${s.paq > 1 ? `<div class="note">📦 ${s.paq} paquetes</div>` : ''}
       ${pillH(state(e))}
@@ -510,14 +517,14 @@ function vRuta() {
     h += `<div class="card"><h2>Después <span class="muted">toca una para más opciones</span></h2>` + order.slice(1).map((s, i) => {
       const e = pl.etas[s.id], st = state(e);
       return `<div class="row" data-act="menu" data-id="${s.id}"><div class="num ${st.cls}">${i + 2}</div><div class="l">
-        <div>${icon(s)} ${esc(sname(s))}</div><div class="muted">~${fmtT(e.arr)}${s.name && s.addr ? ' · ' + esc(s.addr) : ''}</div>${pillH(st)}</div></div>`;
+        <div>${tag(s)}${icon(s)} ${esc(sname(s))}</div><div class="muted">~${fmtT(e.arr)}${s.name && s.addr ? ' · ' + esc(s.addr) : ''}</div>${pillH(st)}</div></div>`;
     }).join('') + `</div>`;
   }
   if (order.length || fresh.length) h += `<button class="btn blue full" data-act="replan">🔄 Recalcular desde aquí (con la hora de ahora)</button>`;
   if (order.length > 1) h += `<a class="btn full" href="${gmapsMulti(order)}" target="_blank" rel="noopener">🗺️ Abrir las próximas ${Math.min(10, order.length)} en Google Maps</a>`;
   const done = S.day.stops.filter(s => s.status !== 'pend');
   if (done.length) {
-    h += `<div class="card"><details><summary>Hechas (${done.length})</summary>${done.map(s => `<div class="row dim" style="cursor:default"><div class="ico">${s.status === 'ok' ? '✅' : '✖'}</div><div class="l"><div>${esc(sname(s))}</div>
+    h += `<div class="card"><details><summary>Hechas (${done.length})</summary>${done.map(s => `<div class="row dim" style="cursor:default"><div class="ico">${s.status === 'ok' ? '✅' : '✖'}</div><div class="l"><div>${tag(s)}${esc(sname(s))}</div>
       <div class="muted">${s.status === 'ok' ? 'Entregado ' + fmtT(s.doneAt) : esc(s.failWhy || 'No entregado')}</div></div><button class="btn sm" data-act="undo" data-id="${s.id}">Deshacer</button></div>`).join('')}</details></div>`;
   }
   return h;
@@ -625,7 +632,7 @@ function openEditor(o) {
   ED = { mode: o.mode, id: o.id || null, placeId: o.mode === 'place' ? (o.id || null) : (b.placeId || null),
     name: b.name || '', addr: b.addr || '', lat: b.lat ?? null, lng: b.lng ?? null, tipo: b.tipo || 'casa',
     hours: b.hours && b.hours.length ? b.hours : [], days: b.days && b.days.length === 7 ? b.days : [true, true, true, true, true, true, true],
-    note: b.note || '', paq: b.paq || '', keep: o.mode === 'place' || !!b.placeId ? true : null, q: '', results: [], after: o.after || null };
+    note: b.note || '', paq: b.paq || '', ml: b.ml || '', keep: o.mode === 'place' || !!b.placeId ? true : null, q: '', results: [], after: o.after || null };
   renderEditor();
   if (!$('dlg').open) $('dlg').showModal();
 }
@@ -635,6 +642,7 @@ function syncED() {
   if (v('edName') != null) E.name = v('edName');
   if (v('edNote') != null) E.note = v('edNote');
   if (v('edPaq') != null) E.paq = v('edPaq');
+  if (v('edMl') != null) E.ml = v('edMl');
   if (v('edQ') != null) E.q = v('edQ');
   E.hours.forEach((w, i) => { if ($('edA' + i)) { w.a = $('edA' + i).value; w.b = $('edB' + i).value; } });
   if ($('edKeep')) E.keep = $('edKeep').checked;
@@ -659,7 +667,7 @@ function renderEditor() {
     if (E.hours.length < 2) h += `<button class="btn sm" style="margin-top:8px" data-act="edWin2">+ Cierra a mediodía (agregar 2º horario)</button>`;
     h += `<label>Días que abre</label><div class="chips">${DOW.map((d, i) => `<button data-act="edDay" data-i="${i}" class="${E.days[i] ? 'on' : ''}">${d}</button>`).join('')}</div>`;
   }
-  if (isStop) h += `<label>Paquetes</label><input id="edPaq" type="number" inputmode="numeric" min="1" value="${esc(E.paq)}" placeholder="1">`;
+  if (isStop) h += `<div class="grid2"><div><label>Número en la etiqueta</label><input id="edMl" inputmode="numeric" value="${esc(E.ml)}" placeholder="Ej. 18"></div><div><label>Paquetes</label><input id="edPaq" type="number" inputmode="numeric" min="1" value="${esc(E.paq)}" placeholder="1"></div></div>`;
   h += `<label>Nota</label><input id="edNote" value="${esc(E.note)}" placeholder="Ej. entregar en bodega, preguntar por Don Juan">`;
   if (isStop) h += `<label class="chk"><input type="checkbox" id="edKeep" ${keep ? 'checked' : ''}> Guardar en Mis lugares (la próxima vez ya tendrá su horario)</label>`;
   const p = E.placeId ? S.places.find(x => x.id === E.placeId) : null;
@@ -700,7 +708,7 @@ function saveEditor() {
     S.day.stops.forEach(s => { if (s.placeId === p.id && s.status === 'pend' && s.id !== E.id) Object.assign(s, data); });
   }
   if (E.mode === 'stop') {
-    const extra = { paq: +E.paq || null, placeId: E.placeId, check: false };
+    const extra = { paq: +E.paq || null, ml: String(E.ml || '').trim() || null, placeId: E.placeId, check: false };
     const s = E.id && S.day.stops.find(x => x.id === E.id);
     if (s) Object.assign(s, data, extra);
     else { if (S.day.date !== today() && !S.day.stops.length) S.day.date = today(); S.day.stops.push({ id: uid(), ...data, ...extra, status: 'pend' }); }
@@ -718,7 +726,7 @@ function findPlace(line) {
     return (pn.length >= 4 && (n === pn || n.includes(pn))) || (pa.length >= 10 && n.length >= 10 && (n === pa || pa.includes(n))); });
 }
 function openPaste() {
-  $('dlg').innerHTML = `<h3>Pegar varias direcciones</h3><div class="muted">Una por renglón. Si el nombre coincide con uno de Mis lugares, se agrega con su horario.</div>
+  $('dlg').innerHTML = `<h3>Pegar varias direcciones</h3><div class="muted">Una por renglón. Si empiezas con el número de la etiqueta (ej. <b>18. Calle…</b>) se guarda. Si el nombre coincide con uno de Mis lugares, se agrega con su horario.</div>
     <textarea id="pasteTxt" placeholder="Av. Juárez 45, Centro, Toluca&#10;Papelería Lupita&#10;19.4326, -99.1332"></textarea>
     <div id="pasteProg" class="muted"></div>
     <div class="dlgbtns"><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="pasteGo">Agregar</button></div>`;
@@ -731,7 +739,9 @@ async function doPaste() {
   const btn = document.querySelector('[data-act="pasteGo"]'); btn.disabled = true;
   let ok = 0, rev = 0, bad = 0, lastNet = 0;
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    let line = lines[i], ml = null;
+    const mm = line.match(/^\s*#?(\d{1,3})\s*[.):\-]\s*(.+)$/) || line.match(/^\s*#(\d{1,3})\s+(.+)$/);
+    if (mm) { ml = mm[1]; line = mm[2].trim(); }
     $('pasteProg').textContent = `Buscando ${i + 1} de ${lines.length}: ${line}`;
     const p = findPlace(line), c = parseCoords(line);
     let s = { id: uid(), name: line, addr: '', lat: null, lng: null, tipo: 'casa', hours: [], days: null, note: '', paq: null, status: 'pend' };
@@ -744,6 +754,7 @@ async function doPaste() {
       if (r && r.length) { s.lat = r[0].lat; s.lng = r[0].lng; s.addr = r[0].label; s.check = true; if (r[0].shop) s.tipo = 'negocio'; rev++; }
       else bad++;
     }
+    s.ml = ml;
     S.day.stops.push(s); save();
   }
   $('dlg').close(); render();
@@ -784,7 +795,7 @@ function openFail(id) {
 }
 function openMenu(id) {
   const s = S.day.stops.find(x => x.id === id), e = S.day.plan && S.day.plan.etas[id]; if (!s) return;
-  $('dlg').innerHTML = `<h3>${icon(s)} ${esc(sname(s))}</h3>${s.name && s.addr ? `<div class="muted">${esc(s.addr)}</div>` : ''}
+  $('dlg').innerHTML = `<h3>${tag(s)}${icon(s)} ${esc(sname(s))}</h3>${s.name && s.addr ? `<div class="muted">${esc(s.addr)}</div>` : ''}
     ${s.hours && s.hours.length ? `<div class="hrs">🕘 ${hoursTxt(s.hours)}</div>` : ''}${s.note ? `<div class="note">📝 ${esc(s.note)}</div>` : ''}
     ${e ? `<div class="muted" style="margin-top:6px">Llegas ~${fmtT(e.arr)}</div>${pillH(state(e))}` : ''}
     <div class="btnrow"><a class="btn blue" href="${gmaps(s)}" target="_blank" rel="noopener">Google Maps</a><a class="btn" href="${waze(s)}" target="_blank" rel="noopener">Waze</a></div>
@@ -793,6 +804,47 @@ function openMenu(id) {
     <button class="btn full" data-act="edit" data-id="${id}">✏️ Editar</button>
     <div class="dlgbtns"><button class="btn" data-act="close">Cerrar</button></div>`;
   $('dlg').showModal();
+}
+
+// ---------- Acomodo de paquetes ----------
+// Zonas en orden de ENTREGA (las primeras paradas van a la mano). Se cargan al reves.
+const ZONES = {
+  auto: [['Asiento del copiloto', 'A la mano: las primeras paradas', .15], ['Asiento trasero', 'Siguientes paradas', .35],
+    ['Cajuela, junto a la orilla', 'Parte media de la ruta', .25], ['Cajuela, al fondo', 'Las últimas paradas', .25]],
+  hatch: [['Asiento del copiloto', 'A la mano: las primeras paradas', .2], ['Asiento trasero, lado banqueta', 'Siguientes paradas', .3],
+    ['Asiento trasero, lado calle', 'Parte media de la ruta', .3], ['Cajuela', 'Las últimas paradas', .2]],
+  van: [['Asiento del copiloto', 'A la mano: las primeras paradas', .15], ['Atrás, junto a la puerta', 'Siguientes paradas', .3],
+    ['Atrás, en medio', 'Parte media de la ruta', .3], ['Atrás, al fondo', 'Las últimas paradas', .25]]
+};
+function loadPlan(order) {
+  const zs = ZONES[S.settings.vehicle] || ZONES.auto;
+  const total = order.reduce((a, s) => a + (s.paq || 1), 0);
+  const out = zs.map(z => ({ name: z[0], sub: z[1], items: [] }));
+  let acc = 0, zi = 0, lim = zs[0][2] * total;
+  order.forEach((s, i) => {
+    while (zi < zs.length - 1 && acc >= lim - 1e-9) { zi++; lim += zs[zi][2] * total; }
+    out[zi].items.push({ s, n: i + 1 });
+    acc += s.paq || 1;
+  });
+  return { zones: out, total };
+}
+function openLoad() {
+  const pl = S.day.plan; if (!pl) return;
+  const byId = new Map(S.day.stops.map(s => [s.id, s]));
+  const order = pl.order.map(id => byId.get(id)).filter(s => s && s.status === 'pend');
+  const { zones, total } = loadPlan(order);
+  const noTag = order.filter(s => !s.ml).length;
+  let h = `<h3>📦 Cómo acomodar ${total} paquetes</h3>
+    <div class="muted">Carga en este orden: <b>primero lo último que vas a entregar</b>. Así lo de las primeras paradas queda arriba y a la mano.</div>`;
+  if (noTag) h += `<div class="banner warn" style="font-size:13px">${noTag} parada(s) sin número de etiqueta. Pónselo (edita la parada) para encontrar el paquete rápido.</div>`;
+  zones.slice().reverse().forEach((z, k) => {
+    if (!z.items.length) return;
+    h += `<div class="zone"><h4>${k + 1}. ${esc(z.name)}</h4><div class="muted">${esc(z.sub)} · paradas ${z.items[0].n} a ${z.items[z.items.length - 1].n}</div>
+      ${z.items.slice().reverse().map(({ s, n }) => `<div class="it"><div class="num">${n}</div><div>${tag(s)}${esc(sname(s))}${s.paq > 1 ? ` <span class="muted">· ${s.paq} paq</span>` : ''}</div></div>`).join('')}</div>`;
+  });
+  h += `<div class="muted">Tip: escribe con plumón el número de parada nueva (el del círculo) en cada paquete, o ponles una nota adhesiva. Dentro de cada zona, mete primero los de arriba de la lista: los de abajo quedan encima.</div>
+    <div class="dlgbtns"><button class="btn" data-act="close">Cerrar</button></div>`;
+  $('dlg').innerHTML = h; $('dlg').showModal();
 }
 
 // ---------- Ajustes ----------
@@ -806,6 +858,8 @@ function openSettings() {
     <label>Tráfico</label>
     <select id="sTraffic">${[[1, 'Ligero'], [1.15, 'Poco'], [1.3, 'Normal'], [1.5, 'Pesado'], [1.8, 'Hora pico']].map(([v, t]) => `<option value="${v}" ${v === st.traffic ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <div class="hint muted">Si siempre llegas más tarde de lo que dice la app, sube el tráfico.</div>
+    <label>Vehículo (para acomodar los paquetes)</label>
+    <select id="sVeh">${[['auto', 'Auto con cajuela'], ['hatch', 'Hatchback (cajuela chica)'], ['van', 'Camioneta / van']].map(([v, t]) => `<option value="${v}" ${v === st.vehicle ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <label>Mi base (bodega o casa)</label>
     <div class="locbox"><span>${st.base ? '🏠 ' + esc(st.base.label || 'Guardada') : 'Sin base'}</span></div>
     <div class="btnrow"><button class="btn sm" data-act="baseGps">📍 Usar donde estoy</button><button class="btn sm" data-act="baseMap">🗺️ Elegir en mapa</button>${st.base ? '<button class="btn sm danger" data-act="baseDel">Quitar</button>' : ''}</div>
@@ -818,7 +872,7 @@ function openSettings() {
 function readSettings() {
   const st = S.settings;
   st.svcCasa = Math.max(0, +$('sCasa').value || 0); st.svcNeg = Math.max(0, +$('sNeg').value || 0);
-  st.margin = +$('sMargin').value; st.traffic = +$('sTraffic').value; st.endBase = $('sEnd').checked;
+  st.margin = +$('sMargin').value; st.traffic = +$('sTraffic').value; st.endBase = $('sEnd').checked; st.vehicle = $('sVeh').value;
 }
 function setBase(lat, lng, label) { S.settings.base = { lat, lng, label }; save(); if ($('dlg').open) { readSettings(); openSettings(); } toast('Base guardada'); }
 
@@ -835,6 +889,7 @@ const ACT = {
   done: d => { if ($('dlg').open) $('dlg').close(); markDone(d.id); },
   fail: d => openFail(d.id),
   menu: d => openMenu(d.id),
+  load: () => openLoad(),
   why: (d, el) => { FAILWHY = d.v; el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); },
   failRetry: d => {
     const s = S.day.stops.find(x => x.id === d.id); logFail(s, FAILWHY); s.notBefore = +d.at; save(); $('dlg').close();
