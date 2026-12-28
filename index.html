@@ -129,7 +129,7 @@ const GASTO_CATS={
   intereses:'💸 Intereses/comisiones', otro:'📦 Otro'
 };
 const DIARIOS=['gasolina','comida','personal','otro','casa'];
-const ARR=['entries','moves','prepay','bills','debts'];   // colecciones con id (se sincronizan por registro)
+const ARR=['entries','moves','prepay','bills','debts','difs'];   // colecciones con id (se sincronizan por registro)
 const MAPS=['carPaid','billPaid','weekReal'];
 const seedDebts=[['bbva','BBVA Azul'],['rappi','RappiCard'],['nu','Nu'],['klar','Klar'],['stori','Stori'],['ml','Mercado Libre']]
   .map(([id,n])=>({id:'tdc-'+id,name:n,type:'tdc',saldo:0,limite:0,tasa:0,pagoMin:0,pagoNoInt:0,day:0}));
@@ -139,6 +139,7 @@ const DEFAULTS={
   entries:[],   // {id,date,type:'ruta'|'extra'|'gasto'|'pago',cat,amount,km,paq,lts,note,from,card,debt}
   moves:[],     // {id,date,sobre,amount,note,ref}
   carPaid:{}, prepay:[], bills:[], billPaid:{}, weekReal:{},
+  difs:[],      // compras diferidas a meses {id,card,name,total,meses,inicio:'YYYY-MM',tasa}
   debts:seedDebts,
   meta:{}, del:{}  // marcas de tiempo para sincronizar sin perder datos
 };
@@ -148,13 +149,15 @@ function normalize(s){
   ARR.forEach(k=>{if(!Array.isArray(o[k]))o[k]=[]});MAPS.concat(['meta','del']).forEach(k=>{if(!o[k]||typeof o[k]!=='object')o[k]={}});
   return o;
 }
+const SEED2_T=Date.UTC(2026,10,14,6,0);
 const seedBills=[{id:'tel-principal',name:'Teléfono principal',type:'fijo',day:3,amount:135,freq:'n',cada:15,fecha:'2026-12-03',desde:''},
   {id:'tel-trabajo',name:'Teléfono trabajo',type:'fijo',day:15,amount:230,freq:'n',cada:30,fecha:'2026-11-15',desde:'',pausado:true}];
 function load(){let s=null;try{s=JSON.parse(localStorage.getItem(KEY))}catch(e){}
   const o=normalize(s);
   if(!o.seedTel){seedBills.forEach(b=>{if(!o.bills.some(x=>x.id===b.id)&&!o.del['bills:'+b.id])o.bills.push({...b})});o.seedTel=true}
   if(!o.seedTel2){ // corrige teléfonos: principal cada 15 días desde 3 dic; trabajo en pausa
-    seedBills.forEach(sb=>{const b=o.bills.find(x=>x.id===sb.id);if(b){Object.assign(b,sb);o.meta['bills:'+b.id]=Date.now()}});o.seedTel2=true}
+    // solo si el usuario no lo ha editado después de esa versión (14-nov-2026), para no pisar sus cambios
+    seedBills.forEach(sb=>{const b=o.bills.find(x=>x.id===sb.id);if(b&&(o.meta['bills:'+b.id]||0)<SEED2_T){Object.assign(b,sb);o.meta['bills:'+b.id]=Date.now()}});o.seedTel2=true}
   if(!o.seedRet){ // retenciones de ML (IVA 8%, ISR 2.1%) según el corte real
     if(!+o.settings.retIvaPct&&!+o.settings.retIsrPct){o.settings.retIvaPct=8;o.settings.retIsrPct=2.1;o.meta.settings=Date.now()}o.seedRet=true}
   return o}
@@ -179,6 +182,7 @@ function merge(a,b){
   MAPS.forEach(c=>{const o={};const keys=new Set([...Object.keys(a[c]),...Object.keys(b[c])]);
     keys.forEach(k=>{const ta=k in a[c]?(a.meta[c+':'+k]||0):-1,tb=k in b[c]?(b.meta[c+':'+k]||0):-1;const v=ta>=tb?a[c][k]:b[c][k];if(alive(c+':'+k))o[k]=v});out[c]=o});
   out.settings=(a.meta.settings||0)>=(b.meta.settings||0)?a.settings:b.settings;
+  for(const k in a)if(/^seed/.test(k))out[k]=a[k];for(const k in b)if(/^seed/.test(k))out[k]=out[k]||b[k]; // no repetir migraciones
   return out;
 }
 
@@ -258,8 +262,24 @@ function occ(it){
 const quinDays=day=>{const a=((+day-1)%15)+1;return [a,a+15]}; // quincenal: ej. 15 y 30, o 1 y 16
 const FREQ={m:'mensual',q:'quincenal (días fijos)',a:'anual',n:'cada X días'};
 const freqTxt=b=>b.freq==='n'?`cada ${b.cada||15} días`:FREQ[b.freq||'m']+(b.freq==='q'?` (días ${quinDays(b.day).join(' y ')})`:'')+` · día ${b.day}`;
-const debtActive=d=>(+d.saldo||0)>0.5;
-const debtMin=d=>Math.min(+d.saldo||0,+d.pagoMin||0);
+/* --- compras diferidas (meses sin/con intereses) --- */
+const addMonths=(m,n)=>{const[y,mo]=m.split('-').map(Number),d=new Date(y,mo-1+n,1);return `${d.getFullYear()}-${pad(d.getMonth()+1)}`};
+const monthsDiff=(a,b)=>{const[y1,m1]=a.split('-').map(Number),[y2,m2]=b.split('-').map(Number);return (y2-y1)*12+(m2-m1)};
+const difRate=x=>(+x.tasa||0)/100/12*1.16;
+function difCuota(x){const n=Math.max(1,+x.meses||1),P=+x.total||0,r=difRate(x);return r>0?P*r/(1-Math.pow(1+r,-n)):P/n}
+function difDue(x,k){const c=S.debts.find(d=>d.id===x.card),m=addMonths(x.inicio,k),[y,mo]=m.split('-').map(Number),last=new Date(y,mo,0).getDate();
+  return `${m}-${pad(Math.min(+(c&&c.day)||last,last))}`}
+// mensualidades ya vencidas (se asumen pagadas con tu pago de la tarjeta)
+function difPagadas(x){const n=Math.max(1,+x.meses||1),t=today();let k=0;while(k<n&&difDue(x,k)<t)k++;return k}
+function difPend(x){const n=Math.max(1,+x.meses||1),k=difPagadas(x),r=difRate(x),c=difCuota(x);
+  if(k>=n)return 0;if(r<=0)return c*(n-k);return c*(1-Math.pow(1+r,-(n-k)))/r}
+const difActivo=x=>difPagadas(x)<Math.max(1,+x.meses||1);
+const difsOf=id=>S.difs.filter(x=>x.card===id&&difActivo(x));
+const difMes=d=>sum(difsOf(d.id),difCuota);        // lo que toca pagar este mes por compras a meses
+const difPendOf=d=>sum(difsOf(d.id),difPend);      // lo que aún falta por pagar a meses
+const debtTot=d=>(+d.saldo||0)+difPendOf(d);       // deuda total de la tarjeta
+const debtActive=d=>debtTot(d)>0.5;
+const debtMin=d=>Math.max(Math.min(debtTot(d),+d.pagoMin||0),difMes(d));
 function obligaciones(days=31){
   return [...S.bills.map(b=>({kind:'bill',it:b,amount:+b.amount||0})),...S.debts.filter(debtActive).map(d=>({kind:'debt',it:d,amount:debtMin(d)}))]
     .map(x=>({...x,o:occ(x.it)})).filter(x=>x.o&&x.o.days<=days).sort((a,b)=>a.o.days-b.o.days);
@@ -285,22 +305,22 @@ function debtPlan(){
   const emerg=sobreBal('emerg')<st.emergMin?inc*st.emergPct/100:0;
   const budget=inc-car-bills-diarios-mant-imp-emerg;
   const act=S.debts.filter(debtActive),mins=sum(act,debtMin);
-  const orden=ordenDeudas(act),noIntOf=d=>(+d.pagoNoInt||0)>0?Math.min(+d.saldo,+d.pagoNoInt):debtMin(d);
+  const orden=ordenDeudas(act),noIntOf=d=>Math.max(debtMin(d),(+d.pagoNoInt||0)>0?Math.min(debtTot(d),+d.pagoNoInt):0);
   const noIntTot=sum(act,noIntOf),base={},alloc={},estado={};let rem=Math.max(0,budget);
   // 1) mínimos de todas (si no alcanza ni para eso, por prioridad)
   orden.forEach(d=>{const m=Math.min(rem,debtMin(d));base[d.id]=m;rem-=m});
   // 2) completar "pago para no generar intereses", primero la de mayor prioridad (en TDC pagar menos genera intereses sobre todo el saldo)
   orden.forEach(d=>{const x=Math.min(rem,Math.max(0,noIntOf(d)-base[d.id]));base[d.id]+=x;rem-=x});
   // 3) lo que sobra: abono extra para bajar saldo más rápido
-  orden.forEach(d=>{const x=Math.min(rem,Math.max(0,+d.saldo-base[d.id]));alloc[d.id]=base[d.id]+x;rem-=x});
-  orden.forEach(d=>{const a=alloc[d.id],ni=+d.pagoNoInt||0;estado[d.id]=a+0.5<debtMin(d)?'bajo':ni&&a+0.5>=Math.min(ni,d.saldo)?'noint':a>debtMin(d)+0.5?'parcial':'min'});
+  orden.forEach(d=>{const x=Math.min(rem,Math.max(0,(+d.saldo||0)+difMes(d)-base[d.id]));alloc[d.id]=base[d.id]+x;rem-=x});
+  orden.forEach(d=>{const a=alloc[d.id],ni=+d.pagoNoInt||0;estado[d.id]=a+0.5<debtMin(d)?'bajo':(ni||difMes(d))&&a+0.5>=noIntOf(d)?'noint':a>debtMin(d)+0.5?'parcial':'min'});
   let extra=rem;
   // simulación mes a mes
   let bal=act.map(d=>({d,s:+d.saldo})),meses=0,intTot=0;const pay=Math.max(0,budget);
   if(act.length&&pay>0){while(bal.some(x=>x.s>0.5)&&meses<360){bal.forEach(x=>{if(x.s>0){const i=x.s*rateOf(x.d)/100/12*1.16;x.s+=i;intTot+=i}});
     let p=pay;bal.forEach(x=>{const m=Math.min(x.s,+x.d.pagoMin||0);x.s-=m;p-=m});
     ordenDeudas(bal.filter(x=>x.s>0.5).map(x=>({...x.d,saldo:x.s,_x:x}))).forEach(o=>{const y=Math.min(Math.max(0,p),o._x.s);o._x.s-=y;p-=y});meses++}}
-  return {inc,car,bills,diarios,mant,imp,emerg,budget,mins,alloc,base,estado,noIntTot,noIntOf,orden,meses,intTot,total:sum(act,d=>d.saldo),act,sobra:Math.max(0,budget-sum(Object.values(alloc)))};
+  return {inc,car,bills,diarios,mant,imp,emerg,budget,mins,alloc,base,estado,noIntTot,noIntOf,orden,meses,intTot,total:sum(act,debtTot),act,sobra:Math.max(0,budget-sum(Object.values(alloc)))};
 }
 
 /* ================== META DE GANANCIA ================== */
@@ -356,10 +376,10 @@ function salud(){
   if(comp>0){const r=tot/comp;out.push({k:'Capital disponible',l:lvl(r,1.5,1),d:`Tienes ${fmt0(tot)} apartado contra ${fmt0(comp)} que debes pagar en 30 días (${(r*100).toFixed(0)}%).${r<1?' Capital bajo: no cubres tus compromisos.':''}`})}
   const act=S.debts.filter(debtActive);
   if(act.length){const inc=avgWeekIncome()*4.33||md.ing,mins=sum(act,debtMin),r=inc?mins/inc*100:100;
-    const lim=sum(act.filter(d=>d.limite>0),d=>d.limite),uso=lim?sum(act.filter(d=>d.limite>0),d=>d.saldo)/lim*100:0;
+    const lim=sum(act.filter(d=>d.limite>0),d=>d.limite),uso=lim?sum(act.filter(d=>d.limite>0),debtTot)/lim*100:0;
     const venc=obligaciones(0).filter(x=>x.kind==='debt'&&x.o.days<0);
     out.push({k:'Deudas (TDC y préstamos)',l:worst(lvl(r,15,30,false),lim?lvl(uso,30,70,false):'good',venc.length?'bad':'good'),
-      d:`Debes ${fmt0(sum(act,d=>d.saldo))}. Los mínimos son ${r.toFixed(0)}% de tu ingreso${lim?`; usas ${uso.toFixed(0)}% de tus líneas (ideal <30%)`:''}.${venc.length?' Vencido: '+venc.map(x=>x.it.name).join(', '):''}`})}
+      d:`Debes ${fmt0(sum(act,debtTot))}. Los mínimos son ${r.toFixed(0)}% de tu ingreso${lim?`; usas ${uso.toFixed(0)}% de tus líneas (ideal <30%)`:''}.${venc.length?' Vencido: '+venc.map(x=>x.it.name).join(', '):''}`})}
   const fm=fijoMensual(),em=sobreBal('emerg'),meses=fm>0?em/fm:0;
   out.push({k:'Fondo de emergencia',l:em<S.settings.emergMin?'bad':lvl(meses,S.settings.emergMonths,1),d:`${fmt0(em)} = ${meses.toFixed(1)} meses de gastos fijos. Mínimo ${fmt0(S.settings.emergMin)} ya; meta ${S.settings.emergMonths} meses cuando liquides las TDC.`});
   const vb=obligaciones(0).filter(x=>x.kind==='bill'&&x.o.days<0);
@@ -408,6 +428,7 @@ function render(){
   updSyncBadge();
   if(TAB==='inicio')drawChart();
   if(TAB==='auto')initSim();
+  const gc=document.getElementById('gCard'),gm=document.getElementById('gMesesBox');if(gc&&gm){const t=()=>gm.style.display=gc.value?'':'none';gc.onchange=t;t()}
 }
 const hasData=()=>S.entries.length>0||S.moves.length>0||S.debts.some(debtActive);
 function softRender(){if(dlg.open||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))pendingRender=true;else render()}
@@ -488,7 +509,8 @@ function vNuevo(){
     <label>Monto</label><input name="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" required>
     ${gastoCat==='gasolina'?`<label>Litros (opcional)</label><input name="lts" type="number" inputmode="decimal" step="0.01">`:''}
     <label>Nota</label><input name="note" placeholder="${gastoCat==='mant'?'Afinación, llantas, aceite…':'Opcional'}">
-    <label>¿Con qué pagaste?</label><select name="card"><option value="">💵 Efectivo / débito</option>${S.debts.filter(d=>d.type==='tdc').map(d=>`<option value="${d.id}">💳 ${esc(d.name)} (se suma a su deuda)</option>`).join('')}</select>
+    <label>¿Con qué pagaste?</label><select name="card" id="gCard"><option value="">💵 Efectivo / débito</option>${S.debts.filter(d=>d.type==='tdc').map(d=>`<option value="${d.id}">💳 ${esc(d.name)} (se suma a su deuda)</option>`).join('')}</select>
+    <div id="gMesesBox" style="display:none"><label>¿A meses?</label><select name="meses"><option value="1">De contado (una sola exhibición)</option>${[3,6,9,12,18,24].map(m=>`<option value="${m}">${m} meses sin intereses</option>`).join('')}</select></div>
     <label>¿Salió de un apartado? (solo efectivo/débito)</label><select name="from"><option value="">No, del dinero del día</option>${Object.entries(SOBRES).map(([k,s])=>`<option value="${k}" ${(gastoCat==='mant'&&k==='mant')||(gastoCat==='auto'&&k==='auto')?'selected':''}>${s.e} ${s.n} (${fmt0(sobreBal(k))})</option>`).join('')}</select>`;
   }
   h+=`<button class="btn full primary" type="submit">Guardar</button></form></div>`;
@@ -499,7 +521,7 @@ function vNuevo(){
 const debtName=id=>(S.debts.find(d=>d.id===id)||{}).name;
 function rowEntry(e){
   const n=e.type==='ruta'?'🚚 Ruta ML':e.type==='extra'?'💵 '+esc(e.note||'Extra'):e.type==='pago'?'💳 Pago a '+esc(debtName(e.debt)||e.note||'deuda'):(GASTO_CATS[e.cat]||e.cat);
-  const det=[fdateS(e.date),e.type==='ruta'?`con IVA ${fmt0(entryValue(e))}`:'',e.km?e.km+' km':'',e.paq?e.paq+' paq':'',e.lts?e.lts+' L':'',e.type==='gasto'&&e.note?esc(e.note):'',e.card?'con '+esc(debtName(e.card)||'TDC'):'',e.from?'de '+SOBRES[e.from].n:''].filter(Boolean).join(' · ');
+  const det=[fdateS(e.date),e.type==='ruta'?`con IVA ${fmt0(entryValue(e))}`:'',e.km?e.km+' km':'',e.paq?e.paq+' paq':'',e.lts?e.lts+' L':'',e.type==='gasto'&&e.note?esc(e.note):'',e.card?'con '+esc(debtName(e.card)||'TDC')+(e.dif?` a ${(S.difs.find(x=>x.id===e.dif)||{}).meses||''} meses`:''):'',e.from?'de '+SOBRES[e.from].n:''].filter(Boolean).join(' · ');
   const out=e.type==='gasto'||e.type==='pago';
   return `<div class="row"><div class="l"><div>${n}</div><div class="muted">${det}</div></div><div style="display:flex;gap:6px;align-items:center"><b class="${out?'neg':'pos'}">${out?'-':''}${fmt(e.amount)}</b><button class="btn sm" data-act="delEntry" data-id="${e.id}" aria-label="Borrar">🗑️</button></div></div>`;
 }
@@ -525,7 +547,7 @@ function vMovs(){
 function vDeudas(){
   setHeader('Deudas','TDC y préstamos');
   const P=debtPlan(),act=P.act,st=S.settings;
-  const lim=sum(act.filter(d=>d.limite>0),d=>d.limite),uso=lim?sum(act.filter(d=>d.limite>0),d=>d.saldo)/lim*100:null;
+  const lim=sum(act.filter(d=>d.limite>0),d=>d.limite),uso=lim?sum(act.filter(d=>d.limite>0),debtTot)/lim*100:null;
   let h=`<div class="card"><div class="grid2">
     <div class="tile"><div class="k">Deuda total</div><div class="v ${P.total?'neg':''}">${fmt0(P.total)}</div></div>
     <div class="tile"><div class="k">Mínimos del mes</div><div class="v">${fmt0(P.mins)}</div></div>
@@ -549,15 +571,27 @@ function vDeudas(){
       <div class="hint">El abono a capital del auto (15.24%) conviene solo cuando ya no tengas TDC: las tarjetas cobran mucho más interés.</div></div>`;
   }
   h+=`<div class="card"><h2>💳 Mis tarjetas y préstamos</h2>${S.debts.length?S.debts.map(d=>{const o=occ(d),pagos=sum(S.entries.filter(e=>e.type==='pago'&&e.debt===d.id&&ym(e.date)===ym(today())),e=>e.amount);
-    return `<div class="row"><div class="l"><div>${d.type==='tdc'?'💳':'🏦'} <b>${esc(d.name)}</b></div><div class="muted">${debtActive(d)?`Debes <b style="color:#ff7b7b">${fmt0(d.saldo)}</b>${d.limite?` de ${fmt0(d.limite)} (${(d.saldo/d.limite*100).toFixed(0)}%)`:''}`:'Sin deuda ✅'}${d.day?` · paga el día ${d.day}${o&&debtActive(d)?` (${o.days<0?'vencido':o.days===0?'hoy':'en '+o.days+' d'})`:''}`:debtActive(d)?' · <span style="color:var(--warn)">sin día de pago</span>':''}${pagos?` · pagado este mes ${fmt0(pagos)}`:''}</div></div>
+    return `<div class="row"><div class="l"><div>${d.type==='tdc'?'💳':'🏦'} <b>${esc(d.name)}</b></div><div class="muted">${debtActive(d)?`Debes <b style="color:#ff7b7b">${fmt0(debtTot(d))}</b>${d.limite?` de ${fmt0(d.limite)} (${(debtTot(d)/d.limite*100).toFixed(0)}%)`:''}${difsOf(d.id).length?` · a meses ${fmt0(difPendOf(d))} (${fmt0(difMes(d))}/mes)`:''}`:'Sin deuda ✅'}${d.day?` · paga el día ${d.day}${o&&debtActive(d)?` (${o.days<0?'vencido':o.days===0?'hoy':'en '+o.days+' d'})`:''}`:debtActive(d)?' · <span style="color:var(--warn)">sin día de pago</span>':''}${pagos?` · pagado este mes ${fmt0(pagos)}`:''}</div></div>
     <div style="display:flex;gap:6px">${debtActive(d)?`<button class="btn sm blue" data-act="pagarDebt" data-id="${d.id}">Pagar</button>`:''}<button class="btn sm" data-act="editDebt" data-id="${d.id}">✏️</button></div></div>`}).join(''):'<div class="muted">Sin deudas registradas.</div>'}
     <button class="btn full" data-act="editDebt">+ Agregar TDC o préstamo</button>
-    <div class="hint">Actualiza el saldo cuando llegue tu estado de cuenta (✏️). Los gastos que registres "con tarjeta" se suman solos a su deuda.</div></div>`;
+    <div class="hint">Actualiza el saldo cuando llegue tu estado de cuenta (✏️), <b>sin contar las compras a meses</b> (esas van abajo). Los gastos que registres "con tarjeta" se suman solos a su deuda.</div></div>`;
+  const difAct=S.difs.filter(difActivo),difFin=S.difs.filter(x=>!difActivo(x));
+  h+=`<div class="card"><h2>🛍️ Compras a meses (diferidas)</h2>
+    ${difAct.length?`<div class="grid2" style="margin-bottom:6px"><div class="tile"><div class="k">Te toca pagar al mes</div><div class="v">${fmt0(sum(difAct,difCuota))}</div></div><div class="tile"><div class="k">Falta por pagar</div><div class="v neg">${fmt0(sum(difAct,difPend))}</div></div></div>`:''}
+    ${difAct.map(rowDif).join('')||'<div class="muted">No tienes compras a meses.</div>'}
+    ${difFin.length?`<details style="margin-top:6px"><summary class="muted">Terminadas (${difFin.length})</summary>${difFin.map(rowDif).join('')}</details>`:''}
+    <button class="btn full" data-act="editDif">+ Agregar compra a meses</button>
+    <div class="hint">La mensualidad de cada compra se suma sola al mínimo y al "pago para no generar intereses" de su tarjeta, para que nunca se te pase. Si compras a meses en tu registro de gasto, elige los meses ahí y se agrega aquí sola.</div></div>`;
   h+=`<div class="card"><h2>Estrategia</h2><div class="seg"><button data-act="strat" data-k="avalancha" class="${st.strategy!=='bola'?'on':''}">🏔️ Avalancha</button><button data-act="strat" data-k="bola" class="${st.strategy==='bola'?'on':''}">⛄ Bola de nieve</button></div>
     <div class="hint">${st.strategy==='bola'?'Bola de nieve: liquidas primero la de menor saldo. Motiva ver tarjetas en cero rápido.':'Avalancha: extra a la de tasa más alta. Es la que menos intereses te cobra en total (recomendada). Captura la tasa de cada TDC.'}</div></div>`;
   return h;
 }
 
+function rowDif(x){const n=Math.max(1,+x.meses||1),k=difPagadas(x),fin=k>=n,nx=fin?null:difDue(x,k);
+  return `<div class="row"><div class="l"><div>🛍️ <b>${esc(x.name||'Compra')}</b> <span class="muted">· ${esc(debtName(x.card)||'TDC')}</span></div>
+  <div class="muted">${fmt0(x.total)} a ${n} meses ${+x.tasa?`con ${x.tasa}% anual`:'sin intereses'} · ${fin?'✅ Terminada':`van ${k} de ${n} · próxima ${fdateS(nx)} · termina ${fmonth(addMonths(x.inicio,n-1))}`}</div>
+  ${fin?'':`<div class="bar" style="height:6px;margin-top:4px"><i style="width:${k/n*100}%;background:var(--good)"></i></div>`}</div>
+  <div style="text-align:right"><b>${fin?'':fmt0(difCuota(x))+'/mes'}</b><div class="muted">${fin?'':'faltan '+fmt0(difPend(x))}</div><button class="btn sm" data-act="editDif" data-id="${x.id}">✏️</button></div></div>`}
 function vAuto(){
   setHeader('Mi auto',`${CAR_INFO.marca} · ${CAR_INFO.plazo} meses · tasa ${CAR_INFO.tasa}%`);
   const t=today(),np=nextPay(),cap=capitalRestante(),pagados=Object.keys(S.carPaid).length,capTotal=sum(SCHEDULE,p=>p[3]),st=S.settings;
@@ -768,17 +802,17 @@ const cardSelect=def=>`<label>¿Con qué pagaste?</label><select name="card" id=
 function wireCard(){const s=document.getElementById('cardSel'),bx=document.getElementById('sobreBox');if(!s||!bx)return;const t=()=>bx.style.display=s.value?'none':'';s.onchange=t;t()}
 function pagarDebt(id){
   const d=S.debts.find(x=>x.id===id),o=occ(d),P=debtPlan(),rec=P.alloc[id]||debtMin(d);
-  const q=[['Mínimo',debtMin(d)],['No generar intereses',+d.pagoNoInt||0],['Recomendado',rec],['Todo',+d.saldo]].filter(x=>x[1]>0);
-  openDlg(`<form><h2 style="margin-top:0">Pagar ${esc(d.name)}</h2><div class="muted">Debes ${fmt(d.saldo)}</div>
+  const q=[['Mínimo',debtMin(d)],['No generar intereses',+d.pagoNoInt||0],['Recomendado',rec],['Todo',(+d.saldo||0)+difMes(d)]].filter(x=>x[1]>0);const dm=difMes(d);
+  openDlg(`<form><h2 style="margin-top:0">Pagar ${esc(d.name)}</h2><div class="muted">Debes ${fmt(debtTot(d))}${dm?` (incluye ${fmt(difPendOf(d))} a meses; este mes te toca ${fmt(dm)} de mensualidades)`:''}</div>
    <label>Monto</label><input type="number" step="0.01" name="amount" id="payAmt" value="${rec.toFixed(2)}" required>
    <div class="qbtns">${q.map(([n,v])=>`<button type="button" class="btn sm" onclick="document.getElementById('payAmt').value='${v.toFixed(2)}'">${n} ${fmt0(v)}</button>`).join('')}</div>
    <label>Fecha</label><input type="date" name="date" value="${today()}">
    ${sobreSelect(sobreBal('fijos')>0?'fijos':sobreBal('capital')>0?'capital':'')}
    ${o?`<label class="check"><input type="checkbox" name="mes" checked> Ya cubrí el pago de ${fmonth(o.key.split('|')[1])} (quita el recordatorio)</label>`:''}${dlgBtns()}</form>`,f=>{
-    const a=+f.amount||0,eid=uid();d.saldo=Math.max(0,(+d.saldo||0)-a);upd('debts',d);
-    add('entries',{id:eid,date:f.date,type:'pago',debt:d.id,amount:a,note:d.name,from:f.from||''});
+    const a=+f.amount||0,eid=uid(),cub=f.mes||!o?Math.min(a,dm):0;d.saldo=Math.max(0,(+d.saldo||0)-(a-cub));upd('debts',d); // la parte de mensualidades a meses no baja el saldo normal
+    add('entries',{id:eid,date:f.date,type:'pago',debt:d.id,amount:a,note:d.name,from:f.from||'',...(cub?{cub}:{})});
     if(f.mes&&o)mset('billPaid',o.key,a);
-    takeFromSobre(f.from,a,f.date,'Pago '+d.name,eid);toast(d.saldo?`Te quedan ${fmt0(d.saldo)} en ${d.name}`:`🎉 ¡${d.name} liquidada!`);
+    takeFromSobre(f.from,a,f.date,'Pago '+d.name,eid);toast(debtActive(d)?`Te quedan ${fmt0(debtTot(d))} en ${d.name}`:`🎉 ¡${d.name} liquidada!`);
   });
 }
 function editDebt(id){
@@ -799,6 +833,25 @@ function editDebt(id){
     if(id){Object.assign(d,o);upd('debts',d)}else add('debts',o);
   });
   const del=document.getElementById('delDebtBtn');if(del)del.onclick=()=>{if(confirm(`¿Eliminar ${d.name}? (los pagos ya registrados se quedan en tus movimientos)`)){rem('debts',id);dlg.close();save();render()}};
+}
+function editDif(id,preset){
+  const x=S.difs.find(y=>y.id===id)||Object.assign({name:'',card:'',total:'',meses:12,tasa:0,inicio:''},preset);
+  const cards=S.debts.filter(d=>d.type==='tdc');if(!cards.length)return alert('Primero agrega una tarjeta de crédito.');
+  const ini=x.inicio||addMonths(today().slice(0,7),1);
+  openDlg(`<form><h2 style="margin-top:0">${id?'Editar':'Nueva'} compra a meses</h2>
+   <label>¿Qué compraste?</label><input name="name" value="${esc(x.name)}" placeholder="Ej. Llantas, celular, refri…" required>
+   <label>Tarjeta</label><select name="card">${cards.map(d=>`<option value="${d.id}" ${d.id===x.card?'selected':''}>💳 ${esc(d.name)}</option>`).join('')}</select>
+   <div class="grid2"><div><label>Monto total</label><input name="total" type="number" step="0.01" inputmode="decimal" value="${x.total}" required></div>
+   <div><label>Meses</label><input name="meses" type="number" min="1" max="72" value="${x.meses}" list="mesesList" required><datalist id="mesesList">${[3,6,9,12,18,24].map(m=>`<option value="${m}">`).join('')}</datalist></div>
+   <div><label>Primera mensualidad</label><input name="inicio" type="month" value="${ini}" required></div>
+   <div><label>Tasa anual % (0 = sin intereses)</label><input name="tasa" type="number" step="0.01" min="0" inputmode="decimal" value="${x.tasa||0}"></div></div>
+   <div class="hint">"Primera mensualidad" es el mes en que te tocó (o te tocará) pagar la 1ª. Si ya llevas varias pagadas, pon el mes de la primera y la app cuenta solas las que ya pasaron.</div>
+   ${dlgBtns(id?`<button type="button" class="btn danger" id="delDifBtn">🗑️</button>`:'')}</form>`,f=>{
+    const o={id:id||uid(),name:f.name,card:f.card,total:+f.total||0,meses:Math.max(1,Math.round(+f.meses||1)),tasa:+f.tasa||0,inicio:f.inicio||ini};
+    if(!(o.total>0))return alert('Escribe el monto'),false;
+    if(id){Object.assign(x,o);upd('difs',x)}else add('difs',o);
+  });
+  const del=document.getElementById('delDifBtn');if(del)del.onclick=()=>{if(confirm('¿Eliminar esta compra a meses?')){rem('difs',id);dlg.close();save();render()}};
 }
 function editBill(id,preset){
   const b=S.bills.find(x=>x.id===id)||Object.assign({name:'',type:'fijo',day:'',amount:'',freq:'m',desde:''},preset);
@@ -872,8 +925,9 @@ document.getElementById('nav').onclick=e=>{const b=e.target.closest('button');if
 function delEntry(id){
   const e=S.entries.find(x=>x.id===id);if(!e)return;
   const d=S.debts.find(x=>x.id===(e.card||e.debt));
-  if(d&&e.card){d.saldo=Math.max(0,(+d.saldo||0)-e.amount);upd('debts',d)}
-  if(d&&e.type==='pago'){d.saldo=(+d.saldo||0)+e.amount;upd('debts',d)}
+  if(e.dif){if(S.difs.some(x=>x.id===e.dif))rem('difs',e.dif)}
+  else if(d&&e.card){d.saldo=Math.max(0,(+d.saldo||0)-e.amount);upd('debts',d)}
+  if(d&&e.type==='pago'){d.saldo=(+d.saldo||0)+e.amount-(e.cub||0);upd('debts',d)}
   S.moves.filter(m=>m.ref===id).forEach(m=>rem('moves',m.id));
   rem('entries',id);
 }
@@ -886,7 +940,7 @@ document.addEventListener('click',e=>{
     pagarBill:()=>pagarBill(d.id),editBill:()=>editBill(d.id),
     pausa:()=>{const b=S.bills.find(x=>x.id===d.id);b.pausado=!b.pausado;upd('bills',b);save();render();toast(b.pausado?'⏸️ En pausa: no te lo recordará':'▶️ Reanudado')},
     addSeguro:()=>editBill(null,{name:'Seguro de plataforma',type:'seguro',freq:'m',desde:'2027-02'}),
-    pagarDebt:()=>pagarDebt(d.id),editDebt:()=>editDebt(d.id),
+    pagarDebt:()=>pagarDebt(d.id),editDebt:()=>editDebt(d.id),editDif:()=>editDif(d.id),
     strat:()=>{S.settings.strategy=d.k;S.meta.settings=now();save();render()},
     delEntry:()=>{if(confirm('¿Borrar este registro?')){delEntry(d.id);save();render()}},
     delMove:()=>{if(confirm('¿Borrar este movimiento del apartado?')){rem('moves',d.id);save();render()}},
@@ -917,7 +971,8 @@ document.addEventListener('submit',e=>{
     if(nuevoTipo==='ruta'){if(d.km)en.km=+d.km;if(d.paq)en.paq=+d.paq}
     if(d.note)en.note=d.note;
     if(nuevoTipo==='gasto'){en.cat=gastoCat;if(d.lts)en.lts=+d.lts;
-      if(d.card){en.card=d.card;const c=S.debts.find(x=>x.id===d.card);c.saldo=(+c.saldo||0)+en.amount;upd('debts',c)}
+      if(d.card&&+d.meses>1){en.card=d.card;en.dif=uid();add('difs',{id:en.dif,card:d.card,name:d.note||GASTO_CATS[gastoCat].replace(/^\S+\s/,''),total:en.amount,meses:+d.meses,tasa:0,inicio:addMonths(d.date.slice(0,7),1)})}
+      else if(d.card){en.card=d.card;const c=S.debts.find(x=>x.id===d.card);c.saldo=(+c.saldo||0)+en.amount;upd('debts',c)}
       else if(d.from){en.from=d.from;takeFromSobre(d.from,en.amount,d.date,GASTO_CATS[gastoCat].replace(/^\S+\s/,'')+(d.note?' · '+d.note:''),en.id)}}
     add('entries',en);save();render();toast('Guardado ✔');
   }
