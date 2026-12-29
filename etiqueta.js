@@ -219,8 +219,7 @@
     // Etiqueta chica: "ETIQUETA #E-4"
     const ei = lines.findIndex(l => /et[il1]queta/i.test(l));
     const zone = ei >= 0 ? lines.slice(ei, ei + 3).join(' ') : text;
-    if ((m = zone.match(/#\s*([A-Z])\s*[-–—_~.]?\s*(\d{1,3})\b/)) || (ei >= 0 && (m = lines.slice(ei + 1, ei + 3).join(' ').match(/\b([A-Z])\s*[-–—_~.]\s*(\d{1,3})\b/))))
-      r.code = m[1] + '-' + m[2];
+    r.code = codeIn(zone) || codeIn(text);
     if ((m = text.match(RX.ship))) r.ship = m[1];
     r.ok = !!(r.street && /\d/.test(r.street) && (r.cp || r.colonia));
     r.score = (r.street ? 2 : 0) + (r.cp ? 1 : 0) + (r.colonia ? 1 : 0) + (r.ref ? .5 : 0) + (r.code ? .5 : 0);
@@ -280,5 +279,34 @@
     return best;
   }
 
-  g.Etiqueta = { read, readFramed, parse, query, cropLabel, binarize, deskew, clearBorder, warm: () => getWorker() };
+  // Numero de parada de la etiqueta chica ("ETIQUETA #E-4"). Letras grandes: se busca en toda la imagen.
+  // el # a veces se lee como H, ¥, % o &; el separador es un guion (no ':' para no confundir 'FECHA: 22')
+  const CODE_RX = [/(?:^|[^A-Za-z])[#H¥%&]\s*([A-Z])\s*[-–—_~=]+\s*(\d{1,3})\b/m, /#\s*([A-Z])\s*(\d{1,3})\b/];
+  function codeIn(text) {
+    for (const re of CODE_RX) { const m = text.match(re); if (m) return m[1] + '-' + m[2]; }
+    const ei = text.search(/et[il1]qu?eta/i);
+    if (ei >= 0) { const m = text.slice(ei, ei + 60).match(/\b([A-Z])\s*[-–—_~=]+\s*(\d{1,3})\b/); if (m) return m[1] + '-' + m[2]; }
+    return '';
+  }
+  async function findCode(src) {
+    let c = src;
+    if (!(src instanceof HTMLCanvasElement)) {
+      const img = await loadImage(src), k = Math.min(1, 1800 / Math.max(img.width, img.height));
+      c = canvasOf(Math.round(img.width * k), Math.round(img.height * k)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    } else if (Math.max(c.width, c.height) > 1800) {
+      const k = 1800 / Math.max(c.width, c.height), r = canvasOf(Math.round(c.width * k), Math.round(c.height * k));
+      r.getContext('2d').drawImage(c, 0, 0, r.width, r.height); c = r;
+    }
+    const w = await getWorker();
+    const b = deskew(binarize(c));
+    for (const [img, psm] of [[b, '11'], [rotate(b, 180), '11']]) {
+      await w.setParameters({ tessedit_pageseg_mode: psm });
+      const { data } = await w.recognize(img);
+      const code = codeIn(data.text);
+      if (code) return code;
+    }
+    return '';
+  }
+
+  g.Etiqueta = { read, readFramed, findCode, codeIn, parse, query, cropLabel, binarize, deskew, clearBorder, warm: () => getWorker() };
 })(typeof self !== 'undefined' ? self : this);

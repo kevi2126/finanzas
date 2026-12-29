@@ -166,7 +166,7 @@ const DOW = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const OSRM = 'https://router.project-osrm.org';
 const MX_BBOX = '-118.5,14.4,-86.6,32.8';
 const DEF = () => ({
-  settings: { svcCasa: 3, svcNeg: 5, margin: 15, traffic: 1.3, startMode: 'gps', base: null, endBase: false, vehicle: 'auto' },
+  settings: { svcCasa: 3, svcNeg: 5, margin: 15, traffic: 1.3, startMode: 'gps', base: null, endBase: false, vehicle: 'auto', scanCode: true },
   places: [],
   day: { date: today(), t0: '', stops: [], plan: null, lastPos: null }
 });
@@ -835,15 +835,17 @@ function scanKey(r) { return norm((r.street.match(/^[^,]*\d[^,]*/) || [r.street]
 
 function openScan() {
   if (S.day.date !== today() && !S.day.stops.length) S.day.date = today();
-  SCAN = { items: [], q: Promise.resolve(), stream: null, torch: false };
+  SCAN = { items: [], q: Promise.resolve(), stream: null, torch: false, step: 'addr', last: null };
   const d = $('scanDlg');
   d.innerHTML = `<div class="scanTop"><b style="font-size:17px">📷 Escanear etiquetas</b><button class="btn primary" data-act="scanClose">Listo</button></div>
     <div class="cam"><video id="scanVid" playsinline muted autoplay></video><div class="guide"></div><div class="flash" id="scanFlash"></div>
-      <div class="camMsg" id="camMsg">Pon dentro del recuadro: Domicilio, CP, Colonia y Referencia</div></div>
-    <div class="btnrow"><button class="btn blue big" data-act="scanShot" style="flex:3">📸 Leer</button><button class="btn big" data-act="scanTorch" id="torchBtn" hidden>🔦</button></div>
+      <div class="camMsg" id="camMsg"></div></div>
+    <div class="btnrow"><button class="btn blue big" data-act="scanShot" id="shotBtn" style="flex:3">📸 Leer</button><button class="btn big" data-act="scanSkip" id="skipBtn" hidden>Saltar</button><button class="btn big" data-act="scanTorch" id="torchBtn" hidden>🔦</button></div>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="scanCodeChk" ${S.settings.scanCode ? 'checked' : ''}> Leer también el No. de parada (etiqueta chica #E-4)</label>
     <div class="btnrow"><label class="btn sm" style="margin:0">📷 Foto normal<input type="file" id="scanPhoto" accept="image/*" capture="environment" hidden></label><label class="btn sm" style="margin:0">🖼️ De la galería<input type="file" id="scanFiles" accept="image/*" multiple hidden></label></div>
     <div id="scanStatus" class="muted" style="margin-top:8px">Preparando el lector…</div><div id="scanList"></div>`;
   d.showModal();
+  scanStep('addr');
   ensureOCR().then(() => Etiqueta.warm()).then(() => scanStatus()).catch(e => { $('scanStatus').textContent = '⚠️ ' + e.message + '. Revisa tu internet (solo la primera vez).'; });
   startCam();
 }
@@ -859,6 +861,35 @@ async function startCam() {
     if (caps.torch) $('torchBtn').hidden = false;
     if (caps.focusMode && caps.focusMode.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
   } catch (e) { msg.textContent = 'No pude abrir la cámara aquí. Usa "📷 Foto normal".'; }
+}
+function scanStep(st) {
+  if (!SCAN) return;
+  SCAN.step = st;
+  const code = st === 'code';
+  $('camMsg').innerHTML = code ? '<b>2/2 · Ahora la etiqueta chica:</b> pon el <b>#E-4</b> dentro del recuadro'
+    : (S.settings.scanCode ? '<b>1/2 · </b>' : '') + 'Pon dentro del recuadro: Domicilio, CP, Colonia y Referencia';
+  $('shotBtn').textContent = code ? '📸 Leer No. de parada' : '📸 Leer dirección';
+  $('skipBtn').hidden = !code;
+  document.querySelector('#scanDlg .guide').style.borderColor = code ? '#fab219' : '#5fd35f';
+}
+const fmtCode = v => { const m = String(v || '').toUpperCase().replace(/#/g, '').match(/([A-Z])\s*[-–—_ ]?\s*(\d{1,3})/); return m ? m[1] + '-' + m[2] : ''; };
+// Pone el No. de parada; si otra parada ya tiene ese numero, son la misma (se juntan).
+function applyCode(it, code) {
+  code = fmtCode(code); if (!code) return;
+  it.code = code;
+  const s = it.stopId && S.day.stops.find(x => x.id === it.stopId); if (!s) return;
+  if (s.ml === code) return;
+  const other = S.day.stops.find(x => x !== s && x.status === 'pend' && x.ml === code);
+  if (it.st === 'more' && s.ml && s.ml !== code) {
+    // misma direccion pero otro No. de parada (ej. otro depto.): separar este paquete
+    s.paq = Math.max(1, (s.paq || 1) - 1);
+    if (other) { other.paq = (other.paq || 1) + 1; it.stopId = other.id; }
+    else { const n = { ...JSON.parse(JSON.stringify(s)), id: uid(), paq: 1, ml: code, ships: [] }; S.day.stops.push(n); it.stopId = n.id; it.st = 'ok'; }
+  } else if (other && it.st !== 'more') {
+    other.paq = (other.paq || 1) + (s.paq || 1); other.ships = (other.ships || []).concat(s.ships || []);
+    S.day.stops = S.day.stops.filter(x => x !== s); it.stopId = other.id; it.st = 'more';
+  } else s.ml = code;
+  save();
 }
 function stopCam() { if (SCAN && SCAN.stream) SCAN.stream.getTracks().forEach(t => t.stop()); }
 function captureGuide() {
@@ -881,12 +912,14 @@ function scanQueue(reader, label) {
     catch (e) { it.st = 'fail'; it.err = e.message; }
     scanStatus();
   });
+  return it;
 }
 function addScanned(r, it) {
   if (!r.ok) { it.st = 'fail'; return; }
   if (r.ship && S.day.stops.some(s => (s.ships || []).includes(r.ship))) { it.st = 'dup'; return; }
   const key = scanKey(r);
-  const same = S.day.stops.find(s => s.status === 'pend' && s.scanKey === key);
+  const same = (r.code && S.day.stops.find(s => s.status === 'pend' && s.ml === r.code))
+    || S.day.stops.find(s => s.status === 'pend' && s.scanKey === key && !(r.code && s.ml && s.ml !== r.code));
   if (same) {
     same.paq = (same.paq || 1) + 1; if (r.ship) (same.ships = same.ships || []).push(r.ship);
     if (!same.ml && r.code) same.ml = r.code;
@@ -942,6 +975,7 @@ function scanStatus() {
     if (s) {
       ic = it.st === 'more' ? '➕' : (s.lat == null ? '📍' : (s.check ? '🟡' : '✅'));
       t = `${tag(s)}<b>${esc(s.name || 'Sin nombre')}</b><br>${esc(s.addr)}<br><span class="muted">${it.st === 'more' ? `Misma parada: ahora ${s.paq} paquetes` : s.lat == null ? 'Buscando en el mapa…' : s.check ? 'Revisa la ubicación' : 'Ubicada'}${s.placeId ? ' · de Mis lugares' : ''}</span>`;
+      if (!s.ml && it.codeTried) t += `<div class="hrow"><span class="warnTxt">No leí el No. de parada:</span><input class="codeIn" data-it="${it.id}" placeholder="Ej. E-4" autocapitalize="characters" style="max-width:110px"></div>`;
     }
     return `<div class="sc"><div>${ic}</div><div class="l">${t}</div>${s ? `<button class="btn sm" data-act="edit" data-id="${s.id}">Editar</button>` : ''}</div>`;
   }).join('');
@@ -1036,8 +1070,15 @@ const ACT = {
     const c = captureGuide(); if (!c) { toast('La cámara no está lista'); return; }
     const f = $('scanFlash'); f.style.opacity = .8; setTimeout(() => f.style.opacity = 0, 120);
     if (navigator.vibrate) navigator.vibrate(30);
-    scanQueue(() => Etiqueta.readFramed(c));
+    if (SCAN.step === 'code' && SCAN.last) {
+      const it = SCAN.last; SCAN.last = null; it.codeTried = true;
+      SCAN.q = SCAN.q.then(async () => { try { const code = await Etiqueta.findCode(c); if (code) applyCode(it, code); } catch (e) {} scanStatus(); });
+      scanStep('addr'); return;
+    }
+    const it = scanQueue(() => Etiqueta.readFramed(c));
+    if (S.settings.scanCode) { SCAN.last = it; scanStep('code'); }
   },
+  scanSkip: () => { if (SCAN && SCAN.last) SCAN.last.codeTried = true; SCAN.last = null; scanStep('addr'); scanStatus(); },
   scanTorch: () => {
     const tr = SCAN && SCAN.stream && SCAN.stream.getVideoTracks()[0]; if (!tr) return;
     SCAN.torch = !SCAN.torch; tr.applyConstraints({ advanced: [{ torch: SCAN.torch }] }).catch(() => {});
@@ -1155,6 +1196,8 @@ $('nav').addEventListener('click', e => { const b = e.target.closest('button'); 
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 't0') { S.day.t0 = t.value; save(); }
+  if (t.id === 'scanCodeChk') { S.settings.scanCode = t.checked; save(); SCAN.last = null; scanStep('addr'); }
+  if (t.classList.contains('codeIn') && SCAN) { const it = SCAN.items.find(i => i.id === t.dataset.it); if (it) { applyCode(it, t.value); scanStatus(); } }
   if ((t.id === 'scanFiles' || t.id === 'scanPhoto') && t.files.length && SCAN) {
     [...t.files].forEach(f => scanQueue(() => Etiqueta.read(f), 'Foto en fila…')); t.value = '';
   }

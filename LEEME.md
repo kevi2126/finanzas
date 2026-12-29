@@ -27,7 +27,7 @@ Pestaña **Auto** → "Agregar a mi calendario": mensualidades, TDC (con día de
 
 ## Mi Ruta (planear paradas)
 Inicio → "🧭 Planear mi ruta" (o abre `ruta.html`).
-- **📷 Escanear etiquetas**: encuadra en el recuadro verde el bloque Domicilio / CP / Colonia / Referencia y toca Leer. Lee la etiqueta en el celular (sin internet después de la primera vez), une los paquetes de la misma dirección en una parada y la ubica en el mapa revisando que coincida el CP. Las que digan "revisa" conviene confirmarlas.
+- **📷 Escanear etiquetas**: encuadra en el recuadro verde el bloque Domicilio / CP / Colonia / Referencia y toca Leer. Lee la etiqueta en el celular (sin internet después de la primera vez), une los paquetes de la misma dirección en una parada y la ubica en el mapa revisando que coincida el CP. Después pide la etiqueta chica con el **No. de parada (#E-4)**: los paquetes con el mismo número se juntan en la misma parada (se puede apagar o "Saltar"). Las que digan "revisa" conviene confirmarlas.
 - También puedes agregar paradas buscando la dirección, pegando un link/coordenadas de Google Maps, con "Estoy aquí" o tocando el mapa.
 - A los negocios ponles horario (y 2º horario si cierran a mediodía) y días que abren. Se guardan en **Mis lugares**.
 - "Calcular mejor ruta" ordena las paradas para llegar a los negocios antes de que cierren (con margen configurable) y manejar lo menos posible.
