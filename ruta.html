@@ -22,6 +22,7 @@
   --r:14px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--t1);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 body{padding:env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom))}
 header{padding:12px 14px 4px;display:flex;justify-content:space-between;align-items:center;max-width:640px;margin:0 auto;gap:8px}
@@ -121,6 +122,15 @@ details summary{cursor:pointer;color:var(--t2);font-weight:600;padding:4px 0}
 @keyframes sp{to{transform:rotate(360deg)}}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));background:#222a35;border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:3000;display:none;font-size:14px;max-width:90vw;text-align:center}
 textarea{min-height:170px}
+#scanDlg{width:100vw;max-width:100vw;height:100%;max-height:100%;margin:0;border-radius:0;border:0;padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom))}
+.scanTop{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.cam{position:relative;height:42vh;background:#000;border-radius:12px;overflow:hidden}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.guide{position:absolute;left:4%;width:92%;top:27%;height:46%;border:3px solid #5fd35f;border-radius:10px;box-shadow:0 0 0 2000px rgba(0,0,0,.45)}
+.camMsg{position:absolute;left:0;right:0;top:8px;text-align:center;font-size:13px;color:#fff;text-shadow:0 1px 3px #000;padding:0 8px}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+.sc{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.sc .l{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -142,6 +152,7 @@ textarea{min-height:170px}
 </nav>
 <dialog id="dlg"></dialog>
 <dialog id="dlg2"></dialog>
+<dialog id="scanDlg"></dialog>
 <div id="busy" hidden><div><div class="spin"></div><span id="busyTxt"></span></div></div>
 <div class="toast" id="toast"></div>
 
@@ -269,16 +280,16 @@ async function geocode(q) {
       const street = [p.street, p.housenumber].filter(Boolean).join(' ');
       const parts = [p.name, street, p.district || p.locality, p.city, p.state].filter(Boolean);
       const label = parts.filter((x, i) => parts.indexOf(x) === i).join(', ');
-      return { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], label, name: p.name || '',
+      return { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], label, name: p.name || '', postcode: p.postcode || '',
         shop: ['shop', 'amenity', 'office', 'craft'].includes(p.osm_key) };
     });
     if (out.length) return out;
   } catch (e) {}
   try {
-    let url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=mx&limit=6&q=${encodeURIComponent(q)}`;
+    let url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=mx&limit=6&q=${encodeURIComponent(q)}`;
     if (near) url += `&viewbox=${near.lng - .3},${near.lat + .3},${near.lng + .3},${near.lat - .3}`;
     const j = await fetchJSON(url, 10000);
-    return j.map(r => ({ lat: +r.lat, lng: +r.lon, label: r.display_name.split(',').slice(0, 4).join(','), name: r.name || '',
+    return j.map(r => ({ lat: +r.lat, lng: +r.lon, label: r.display_name.split(',').slice(0, 4).join(','), name: r.name || '', postcode: (r.address && r.address.postcode) || '',
       shop: ['shop', 'amenity', 'office'].includes(r.category) }));
   } catch (e) { return null; }
 }
@@ -435,11 +446,11 @@ function vParadas() {
   h += `<div class="card"><h2>🚚 Salida</h2>
     <div class="grid2"><div><label style="margin-top:0">Hora de salida</label><input type="time" id="t0" value="${esc(S.day.t0)}"><div class="muted">Vacío = ahora</div></div>
     <div><label style="margin-top:0">Salgo desde</label><div class="seg"><button data-act="startMode" data-v="gps" class="${st.startMode !== 'base' ? 'on' : ''}">📍 Aquí</button><button data-act="startMode" data-v="base" class="${st.startMode === 'base' ? 'on' : ''}">🏠 Base</button></div></div></div></div>`;
-  h += `<div class="btnrow"><button class="btn primary big" data-act="add">+ Agregar parada</button></div>
+  h += `<div class="btnrow"><button class="btn primary big" data-act="scan">📷 Escanear etiquetas</button><button class="btn big" data-act="add">+ A mano</button></div>
     <div class="btnrow"><button class="btn sm" data-act="paste">📋 Pegar varias direcciones</button><button class="btn sm" data-act="tab" data-t="lugares">🏪 De mis lugares</button></div>`;
   if (!stops.length) {
     h += `<div class="card"><h2>¿Cómo funciona?</h2><div class="muted" style="font-size:14px">
-      1. Agrega cada parada. A los <b>negocios</b> ponles su horario (y si cierran a mediodía, el 2º horario).<br>
+      1. Toca <b>📷 Escanear etiquetas</b> y encuadra en el recuadro verde el bloque de <b>Domicilio, CP y Colonia</b> de cada paquete (o agrégalas a mano). A los <b>negocios</b> ponles su horario (y si cierran a mediodía, el 2º horario).<br>
       2. Toca <b>Calcular mejor ruta</b>: acomoda el orden para que llegues a los negocios <b>antes de que cierren</b> y des menos vueltas.<br>
       3. En <b>Ruta</b> ve parada por parada con Google Maps o Waze y marca ✅ al entregar.<br>
       4. Los negocios se guardan en <b>Mis lugares</b> con su horario: la próxima vez solo búscalos por nombre.</div></div>`;
@@ -452,8 +463,9 @@ function vParadas() {
 }
 function rowStop(s) {
   const fl = [];
-  if (s.lat == null) fl.push('<span class="pill bad">Falta ubicación: toca para ponerla</span>');
-  if (s.check) fl.push('<span class="pill warn">Revisa que la ubicación sea correcta</span>');
+  if (s.lat == null && !geoPending(s)) fl.push('<span class="pill bad">Falta ubicación: toca para ponerla</span>');
+  if (s.check && s.lat != null) fl.push(`<span class="pill warn">${s.approx ? 'Ubicación aproximada (solo colonia): corrígela' : 'Revisa que la ubicación sea correcta'}</span>`);
+  if (s.lat == null && s.q && geoPending(s)) fl.push('<span class="pill info">Buscando en el mapa…</span>');
   if (closedToday(s)) fl.push('<span class="pill bad">Hoy no abre</span>');
   if (s.tipo === 'negocio' && !(s.hours && s.hours.length) && s.status === 'pend') fl.push('<span class="pill warn">Ponle su horario</span>');
   if (s.status === 'ok') fl.push('<span class="pill good">✅ Entregado</span>');
@@ -632,7 +644,7 @@ function openEditor(o) {
   ED = { mode: o.mode, id: o.id || null, placeId: o.mode === 'place' ? (o.id || null) : (b.placeId || null),
     name: b.name || '', addr: b.addr || '', lat: b.lat ?? null, lng: b.lng ?? null, tipo: b.tipo || 'casa',
     hours: b.hours && b.hours.length ? b.hours : [], days: b.days && b.days.length === 7 ? b.days : [true, true, true, true, true, true, true],
-    note: b.note || '', paq: b.paq || '', ml: b.ml || '', keep: o.mode === 'place' || !!b.placeId ? true : null, q: '', results: [], after: o.after || null };
+    note: b.note || '', paq: b.paq || '', ml: b.ml || '', keep: o.mode === 'place' || !!b.placeId ? true : null, q: b.lat == null ? (b.q || b.addr || '') : '', results: [], after: o.after || null };
   renderEditor();
   if (!$('dlg').open) $('dlg').showModal();
 }
@@ -710,7 +722,7 @@ function saveEditor() {
   if (E.mode === 'stop') {
     const extra = { paq: +E.paq || null, ml: String(E.ml || '').trim() || null, placeId: E.placeId, check: false };
     const s = E.id && S.day.stops.find(x => x.id === E.id);
-    if (s) Object.assign(s, data, extra);
+    if (s) { Object.assign(s, data, extra); s.approx = false; }
     else { if (S.day.date !== today() && !S.day.stops.length) S.day.date = today(); S.day.stops.push({ id: uid(), ...data, ...extra, status: 'pend' }); }
   }
   save(); $('dlg').close();
@@ -806,6 +818,135 @@ function openMenu(id) {
   $('dlg').showModal();
 }
 
+// ---------- Escanear etiquetas ----------
+const geoWaiting = new Set();
+const geoPending = s => geoWaiting.has(s.id);
+let SCAN = null, geoChain = Promise.resolve(), lastGeo = 0;
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    if (document.querySelector(`script[src="${src}"]`)) return res();
+    const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('no se pudo cargar el lector'));
+    document.head.appendChild(el);
+  });
+}
+async function ensureOCR() { await loadScript('vendor/tesseract/tesseract.min.js'); await loadScript('etiqueta.js'); }
+const BIZ = /industr|s\.?\s?a\.?\s+de|de\s+c\.?\s?v|s\.?\s?a\.?\s?p\.?\s?i|farmac|tienda|abarrot|papeler|ferreter|taller|restaur|caf[eé]|hotel|cl[ií]nica|consultorio|escuela|colegio|oficina|comercial|distribu|servicio|grupo|store|shop|boutique|refacc|muebl|est[eé]tica|sal[oó]n|gimnasio|gym|motel|agencia|despacho|bodega|almac[eé]n|mx\b|inc\b|corp/i;
+function scanKey(r) { return norm((r.street.match(/^[^,]*\d[^,]*/) || [r.street])[0]) + '|' + (r.cp || norm(r.colonia)); }
+
+function openScan() {
+  if (S.day.date !== today() && !S.day.stops.length) S.day.date = today();
+  SCAN = { items: [], q: Promise.resolve(), stream: null, torch: false };
+  const d = $('scanDlg');
+  d.innerHTML = `<div class="scanTop"><b style="font-size:17px">📷 Escanear etiquetas</b><button class="btn primary" data-act="scanClose">Listo</button></div>
+    <div class="cam"><video id="scanVid" playsinline muted autoplay></video><div class="guide"></div><div class="flash" id="scanFlash"></div>
+      <div class="camMsg" id="camMsg">Pon dentro del recuadro: Domicilio, CP, Colonia y Referencia</div></div>
+    <div class="btnrow"><button class="btn blue big" data-act="scanShot" style="flex:3">📸 Leer</button><button class="btn big" data-act="scanTorch" id="torchBtn" hidden>🔦</button></div>
+    <div class="btnrow"><label class="btn sm" style="margin:0">📷 Foto normal<input type="file" id="scanPhoto" accept="image/*" capture="environment" hidden></label><label class="btn sm" style="margin:0">🖼️ De la galería<input type="file" id="scanFiles" accept="image/*" multiple hidden></label></div>
+    <div id="scanStatus" class="muted" style="margin-top:8px">Preparando el lector…</div><div id="scanList"></div>`;
+  d.showModal();
+  ensureOCR().then(() => Etiqueta.warm()).then(() => scanStatus()).catch(e => { $('scanStatus').textContent = '⚠️ ' + e.message + '. Revisa tu internet (solo la primera vez).'; });
+  startCam();
+}
+async function startCam() {
+  const msg = $('camMsg');
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('sin cámara');
+    const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    if (!SCAN) { st.getTracks().forEach(t => t.stop()); return; }
+    SCAN.stream = st;
+    const v = $('scanVid'); v.srcObject = st; await v.play().catch(() => {});
+    const tr = st.getVideoTracks()[0], caps = tr.getCapabilities ? tr.getCapabilities() : {};
+    if (caps.torch) $('torchBtn').hidden = false;
+    if (caps.focusMode && caps.focusMode.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  } catch (e) { msg.textContent = 'No pude abrir la cámara aquí. Usa "📷 Foto normal".'; }
+}
+function stopCam() { if (SCAN && SCAN.stream) SCAN.stream.getTracks().forEach(t => t.stop()); }
+function captureGuide() {
+  const v = $('scanVid'); if (!v || !v.videoWidth) return null;
+  const b = v.getBoundingClientRect(), g = document.querySelector('#scanDlg .guide').getBoundingClientRect();
+  const sc = Math.max(b.width / v.videoWidth, b.height / v.videoHeight);
+  const offX = (v.videoWidth * sc - b.width) / 2, offY = (v.videoHeight * sc - b.height) / 2;
+  const sx = (g.left - b.left + offX) / sc, sy = (g.top - b.top + offY) / sc, sw = g.width / sc, sh = g.height / sc;
+  const c = document.createElement('canvas'); c.width = Math.round(sw); c.height = Math.round(sh);
+  c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+function scanQueue(reader, label) {
+  const it = { id: uid(), st: 'wait', label };
+  SCAN.items.unshift(it); scanStatus();
+  const S0 = SCAN;
+  S0.q = S0.q.then(async () => {
+    it.st = 'read'; scanStatus();
+    try { await ensureOCR(); const r = await reader(); it.r = r; addScanned(r, it); }
+    catch (e) { it.st = 'fail'; it.err = e.message; }
+    scanStatus();
+  });
+}
+function addScanned(r, it) {
+  if (!r.ok) { it.st = 'fail'; return; }
+  if (r.ship && S.day.stops.some(s => (s.ships || []).includes(r.ship))) { it.st = 'dup'; return; }
+  const key = scanKey(r);
+  const same = S.day.stops.find(s => s.status === 'pend' && s.scanKey === key);
+  if (same) {
+    same.paq = (same.paq || 1) + 1; if (r.ship) (same.ships = same.ships || []).push(r.ship);
+    if (!same.ml && r.code) same.ml = r.code;
+    it.st = 'more'; it.stopId = same.id; save(); return;
+  }
+  const addr = [r.street, r.colonia ? 'Col. ' + r.colonia : '', r.cp ? 'CP ' + r.cp : ''].filter(Boolean).join(', ');
+  const p = (r.name && findPlace(r.name)) || findPlace(addr);
+  let s = { id: uid(), name: r.name || '', addr, lat: null, lng: null, tipo: BIZ.test(r.name) ? 'negocio' : 'casa', hours: [], days: null,
+    note: r.ref ? 'Ref: ' + r.ref : '', paq: 1, ml: r.code || null, status: 'pend', scanKey: key, ships: r.ship ? [r.ship] : [], q: Etiqueta.query(r), cp: r.cp, check: true };
+  if (p) Object.assign(s, { name: p.name || s.name, lat: p.lat, lng: p.lng, tipo: p.tipo, hours: p.hours, days: p.days, note: p.note || s.note, placeId: p.id, check: false });
+  S.day.stops.push(s); save();
+  it.st = 'ok'; it.stopId = s.id;
+  if (s.lat == null) geoStop(s.id);
+}
+// Ubicar en el mapa (en fila, 1 por segundo). Si el CP del mapa no coincide, se marca para revisar.
+function geoStop(id) {
+  geoWaiting.add(id);
+  geoChain = geoChain.then(async () => {
+    const s = S.day.stops.find(x => x.id === id); if (!s || s.lat != null) return;
+    const wait = 1100 - (Date.now() - lastGeo); if (wait > 0) await sleep(wait);
+    lastGeo = Date.now();
+    let res = await geocode(s.q), approx = false;
+    if ((!res || !res.length) && s.cp) {
+      const col = (s.addr.match(/Col\. ([^,]+)/) || [])[1];
+      await sleep(1100); lastGeo = Date.now();
+      res = await geocode([col, s.cp].filter(Boolean).join(', ')); approx = true;
+    }
+    if (res && res.length) {
+      const hit = (s.cp && res.find(x => x.postcode && x.postcode.replace(/\s/g, '') === s.cp)) || res[0];
+      s.lat = hit.lat; s.lng = hit.lng;
+      s.check = approx || !(s.cp && hit.postcode && hit.postcode.replace(/\s/g, '') === s.cp);
+      if (approx) s.approx = true;
+    }
+    geoWaiting.delete(id); save(); softRender(); if (SCAN) scanStatus();
+  }).catch(() => { geoWaiting.delete(id); });
+}
+function softRender() {
+  if ($('dlg').open || $('dlg2').open || $('scanDlg').open) return;
+  if (TAB === 'paradas' || TAB === 'ruta') render();
+}
+function scanStatus() {
+  if (!SCAN || !$('scanList')) return;
+  const stops = S.day.stops.filter(s => s.status === 'pend');
+  const reading = SCAN.items.filter(i => i.st === 'wait' || i.st === 'read').length;
+  const paq = stops.reduce((a, s) => a + (s.paq || 1), 0);
+  $('scanStatus').innerHTML = (window.Etiqueta ? `Lector listo. ` : 'Preparando el lector… ') + `<b>${paq} paquetes · ${stops.length} paradas</b>` + (reading ? ` · leyendo ${reading}…` : '');
+  $('scanList').innerHTML = SCAN.items.slice(0, 30).map(it => {
+    const s = it.stopId && S.day.stops.find(x => x.id === it.stopId);
+    let ic = '⏳', t = it.label || 'En fila…';
+    if (it.st === 'read') { ic = '🔎'; t = 'Leyendo…'; }
+    if (it.st === 'fail') { ic = '⚠️'; t = 'No se leyó bien. Acerca más el celular, con buena luz, y vuelve a intentar' + (it.r && it.r.street ? ` (leí: "${esc(it.r.street)}")` : '') + '.'; }
+    if (it.st === 'dup') { ic = '↩️'; t = 'Ese paquete ya estaba escaneado.'; }
+    if (s) {
+      ic = it.st === 'more' ? '➕' : (s.lat == null ? '📍' : (s.check ? '🟡' : '✅'));
+      t = `${tag(s)}<b>${esc(s.name || 'Sin nombre')}</b><br>${esc(s.addr)}<br><span class="muted">${it.st === 'more' ? `Misma parada: ahora ${s.paq} paquetes` : s.lat == null ? 'Buscando en el mapa…' : s.check ? 'Revisa la ubicación' : 'Ubicada'}${s.placeId ? ' · de Mis lugares' : ''}</span>`;
+    }
+    return `<div class="sc"><div>${ic}</div><div class="l">${t}</div>${s ? `<button class="btn sm" data-act="edit" data-id="${s.id}">Editar</button>` : ''}</div>`;
+  }).join('');
+}
+
 // ---------- Acomodo de paquetes ----------
 // Zonas en orden de ENTREGA (las primeras paradas van a la mano). Se cargan al reves.
 const ZONES = {
@@ -889,6 +1030,18 @@ const ACT = {
   done: d => { if ($('dlg').open) $('dlg').close(); markDone(d.id); },
   fail: d => openFail(d.id),
   menu: d => openMenu(d.id),
+  scan: () => openScan(),
+  scanClose: () => $('scanDlg').close(),
+  scanShot: () => {
+    const c = captureGuide(); if (!c) { toast('La cámara no está lista'); return; }
+    const f = $('scanFlash'); f.style.opacity = .8; setTimeout(() => f.style.opacity = 0, 120);
+    if (navigator.vibrate) navigator.vibrate(30);
+    scanQueue(() => Etiqueta.readFramed(c));
+  },
+  scanTorch: () => {
+    const tr = SCAN && SCAN.stream && SCAN.stream.getVideoTracks()[0]; if (!tr) return;
+    SCAN.torch = !SCAN.torch; tr.applyConstraints({ advanced: [{ torch: SCAN.torch }] }).catch(() => {});
+  },
   load: () => openLoad(),
   why: (d, el) => { FAILWHY = d.v; el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); },
   failRetry: d => {
@@ -1002,6 +1155,9 @@ $('nav').addEventListener('click', e => { const b = e.target.closest('button'); 
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 't0') { S.day.t0 = t.value; save(); }
+  if ((t.id === 'scanFiles' || t.id === 'scanPhoto') && t.files.length && SCAN) {
+    [...t.files].forEach(f => scanQueue(() => Etiqueta.read(f), 'Foto en fila…')); t.value = '';
+  }
   if (t.id === 'edHasH') { syncED(); ED.hours = t.checked ? [{ a: '09:00', b: '18:00' }] : []; renderEditor(); }
   if (t.id === 'restoreFile' && t.files[0]) {
     t.files[0].text().then(txt => {
@@ -1017,8 +1173,10 @@ document.addEventListener('input', e => {
   if (e.target.id === 'lq') $('lplist').innerHTML = placesList(e.target.value);
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'edQ') { e.preventDefault(); ACT.edSearch(); } });
-$('dlg').addEventListener('close', () => { ED = null; });
+$('dlg').addEventListener('close', () => { ED = null; if (SCAN) setTimeout(scanStatus, 0); });
+$('scanDlg').addEventListener('close', () => { stopCam(); SCAN = null; render(); });
 
+S.day.stops.filter(s => s.lat == null && s.q && s.status === 'pend').forEach(s => geoStop(s.id));
 if (S.day.plan && S.day.date === today() && pendStops().length) TAB = 'ruta';
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

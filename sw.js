@@ -1,8 +1,8 @@
 ﻿// Service worker: permite usar la app sin internet una vez instalada.
-const CACHE = 'finanzas-ruta-v11';
+const CACHE = 'finanzas-ruta-v12';
 const FILES = ['./', './index.html', './schedule.js', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable.png', './apple-touch-icon.png',
-  './ruta.html', './ruta-opt.js', './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css'];
+  './ruta.html', './ruta-opt.js', './etiqueta.js', './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
