@@ -134,7 +134,7 @@ const MAPS=['carPaid','billPaid','weekReal'];
 const seedDebts=[['bbva','BBVA Azul'],['rappi','RappiCard'],['nu','Nu'],['klar','Klar'],['stori','Stori'],['ml','Mercado Libre']]
   .map(([id,n])=>({id:'tdc-'+id,name:n,type:'tdc',saldo:0,limite:0,tasa:0,pagoMin:0,pagoNoInt:0,day:0}));
 const DEFAULTS={
-  settings:{ivaPct:16,retIvaPct:8,retIsrPct:2.1,weekStart:1,maintPct:8,maintGoal:10000,taxPct:0,
+  settings:{ivaPct:16,retIvaPct:8,retIsrPct:2.1,semIni:0,payDay:3,maintPct:8,maintGoal:10000,taxPct:0,
             emergPct:10,emergMonths:3,emergMin:5000,abonoPct:50,remindDays:5,strategy:'avalancha',segCancelFrom:0},
   entries:[],   // {id,date,type:'ruta'|'extra'|'gasto'|'pago',cat,amount,km,paq,lts,note,from,card,debt}
   moves:[],     // {id,date,sobre,amount,note,ref}
@@ -202,7 +202,18 @@ const fdateS=s=>{const d=pd(s);return `${['dom','lun','mar','mié','jue','vie','
 const fmonth=s=>{const[y,m]=s.split('-').map(Number);return `${MESES[m-1]} ${y}`};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sum=(a,f=x=>x)=>a.reduce((s,x)=>s+(+f(x)||0),0);
-function weekKey(s){const d=pd(s);const diff=(d.getDay()-S.settings.weekStart+7)%7;d.setDate(d.getDate()-diff);return iso(d)}
+function weekKey(s){const d=pd(s);const diff=(d.getDay()-S.settings.semIni+7)%7;d.setDate(d.getDate()-diff);return iso(d)}
+// --- cobro de ML: la semana (domingo a sábado) se deposita el miércoles siguiente ---
+function payDate(wk){const end=addDays(wk,6);return addDays(end,((S.settings.payDay-pd(end).getDay()+7)%7)||7)}
+function nextPayday(from=today()){return addDays(from,(S.settings.payDay-pd(from).getDay()+7)%7)}
+const cobrosEntre=(from,due)=>from>due?0:1+Math.floor(daysBetween(from,due)/7);   // cobros desde 'from' (día de cobro) hasta 'due'
+const cobrosAntes=due=>cobrosEntre(nextPayday(),due);                              // cobros que faltan antes de una fecha
+const cobrada=w=>payDate(w.wk)<=today()||(w.real!=null&&w.real!=='');
+// depósito real guardado; busca dentro de la semana por si se capturó cuando la semana empezaba otro día
+function realKey(wk){if(wk in S.weekReal)return wk;for(let i=1;i<7;i++){const k=addDays(wk,i);if(k in S.weekReal)return k}return wk}
+const yaAparto=wk=>{const ns=[0,1,2,3,4,5,6].map(i=>'Apartado semana '+fdateS(addDays(wk,i)));return S.moves.some(m=>ns.includes(m.note)&&Math.abs(daysBetween(wk,m.date))<120)};
+const semanasRuta=()=>[...new Set([...S.entries.filter(e=>e.type==='ruta').map(e=>e.date),...Object.keys(S.weekReal)].map(weekKey))].sort();
+const porCobrar=()=>semanasRuta().map(weekData).filter(w=>w.ruta>0&&!cobrada(w));
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',2200)}
 const lvl=(v,g,w,hb=true)=>hb?(v>=g?'good':v>=w?'warn':'bad'):(v<=g?'good':v<=w?'warn':'bad');
 const LBL={good:'✅ Bien',warn:'⚠️ Atención',bad:'⛔ Mal'};
@@ -218,7 +229,7 @@ const isCashOut=e=>(e.type==='gasto'&&!e.card)||e.type==='pago';
 function weekData(wk){
   const end=addDays(wk,6),es=S.entries.filter(e=>e.date>=wk&&e.date<=end),rutas=es.filter(e=>e.type==='ruta');
   const sub=r2(sum(rutas,e=>e.amount)),iva=r2(sub*S.settings.ivaPct/100),retIva=r2(sub*S.settings.retIvaPct/100),retIsr=r2(sub*S.settings.retIsrPct/100),ret=retIva+retIsr,esperado=r2(sub+iva-ret); // redondeo por línea, igual que el corte de ML
-  const real=S.weekReal[wk],ruta=real!=null&&real!==''?+real:esperado;
+  const real=S.weekReal[realKey(wk)],ruta=real!=null&&real!==''?+real:esperado;
   const extras=sum(es.filter(e=>e.type==='extra'),e=>e.amount);
   return {wk,end,sub,iva,retIva,retIsr,ret,esperado,real,ruta,extras,ingreso:ruta+extras,
     gastos:sum(es.filter(e=>e.type==='gasto'),e=>e.amount),
@@ -228,11 +239,12 @@ function weekData(wk){
 }
 function monthData(m){
   const es=S.entries.filter(e=>ym(e.date)===m),g=es.filter(e=>e.type==='gasto');
-  const ing=sum(es.filter(e=>e.type==='ruta'||e.type==='extra'),entryValue);
+  const wks=semanasRuta().map(weekData).filter(w=>ym(payDate(w.wk))===m); // la ruta entra al mes en que se cobra
+  const rutaCob=sum(wks.filter(cobrada),w=>w.ruta),pend=sum(wks.filter(w=>!cobrada(w)),w=>w.ruta),ing=rutaCob+sum(es.filter(e=>e.type==='extra'),e=>e.amount);
   const porCat={};g.forEach(e=>porCat[e.cat]=(porCat[e.cat]||0)+e.amount);
   const gastos=sum(g,e=>e.amount),conTdc=sum(g.filter(e=>e.card),e=>e.amount),pagos=sum(es.filter(e=>e.type==='pago'),e=>e.amount);
   const salidas=gastos-conTdc+pagos;
-  return {ing,gastos,conTdc,pagos,salidas,flujo:ing-salidas,gas:porCat.gasolina||0,rutaIng:sum(es.filter(e=>e.type==='ruta'),entryValue),porCat};
+  return {ing,pend,gastos,conTdc,pagos,salidas,flujo:ing-salidas,gas:porCat.gasolina||0,rutaIng:sum(es.filter(e=>e.type==='ruta'),entryValue),porCat};
 }
 // ---- Auto y seguro ----
 const vehPart=p=>p[3]+p[4]+p[5];
@@ -336,16 +348,22 @@ function metaGanancia(){
   // con menos de 2 semanas de historial, usa también lo de la semana en curso
   const prev=lastWeeks(4).filter(w=>w.ingreso>0),cur=weekData(weekKey(t)),pocos=prev.length<2;
   const dW=pocos?Math.max(avgWeekDiarios(),cur.diarios):avgWeekDiarios(),g=x=>x/(1-prop);
-  const sumW=sum(obs,o=>o.rest/(o.days<=0?1:Math.max(1,Math.ceil(o.days/7))));
+  // lo ya trabajado y no cobrado (semanas anteriores) también cubre pagos, menos una semana de gasto diario por cobro
+  const wkNow=weekKey(t),pdNow=payDate(wkNow);
+  let usado=0;porCobrar().filter(w=>w.wk<wkNow&&!yaAparto(w.wk)).forEach(w=>{let r=Math.max(0,w.ruta*(1-prop)-dW);
+    obs.forEach(o=>{const u=Math.min(r,o.rest);o.rest-=u;r-=u;usado+=u})});
+  // cada pago se reparte entre las semanas de trabajo que alcanzas a cobrar antes de que venza
+  obs.forEach(o=>o.cob=cobrosEntre(pdNow,o.date));
+  const sumW=sum(obs,o=>o.rest/Math.max(1,o.cob)),tarde=obs.filter(o=>o.rest>0.5&&!o.cob);
   const minW=g(sumW+dW),minM=g(sum(obs.filter(o=>o.days<=30),o=>o.rest)+dW*30/7);
   let car=null;if(np){const dd=Math.max(1,daysBetween(t,np[1]));car={dd,date:np[1],need:g(sum(obs.filter(o=>o.date<=np[1]),o=>o.rest)+dW*dd/7)}}
   const ws=lastWeeks(4).filter(w=>w.dias>0),dias=ws.length>=2?Math.max(1,Math.round(sum(ws,w=>w.dias)/ws.length)):6;
   const ritmo=pocos&&cur.dias?cur.ruta/cur.dias*dias+cur.extras:avgWeekIncome(); // proyección de la semana en curso
-  return {obs,dW,prop,minW,minM,car,dias,f,ritmo,estimado:pocos&&cur.dias>0};
+  return {obs,pdNow,usado,tarde,dW,prop,minW,minM,car,dias,f,ritmo,estimado:pocos&&cur.dias>0};
 }
 function vMeta(wk){
   const M=metaGanancia();if(M.minW<=0&&M.minM<=0)return '';
-  const lleva=wk.ingreso,falta=Math.max(0,M.minW-lleva),hoyIdx=(new Date().getDay()-S.settings.weekStart+7)%7,quedan=Math.max(1,Math.min(M.dias,7-hoyIdx));
+  const lleva=wk.ingreso,falta=Math.max(0,M.minW-lleva),hoyIdx=(new Date().getDay()-S.settings.semIni+7)%7,quedan=Math.max(1,Math.min(M.dias,7-hoyIdx));
   const lw=lvl(lleva/M.minW,1,0.6),ritmoM=M.ritmo*30/7,lm=M.ritmo?lvl(ritmoM/M.minM,1.1,0.95):'warn';
   const porDia=M.minW/M.f/M.dias;
   return `<div class="card"><h2>🎯 Cuánto necesitas ganar ${pill(lw,lw==='good'?'✅ Cubierto':'⚠️ Te faltan '+fmt0(falta))}</h2>
@@ -355,10 +373,12 @@ function vMeta(wk){
     <div class="tile"><div class="k">Próximos 30 días</div><div class="v">${fmt0(M.minM)}</div><div class="k">a tu ritmo${M.estimado?' (según esta semana)':''}: ${M.ritmo?fmt0(ritmoM):'—'}</div>${pill(lm,!M.ritmo?'Sin datos':lm==='good'?'✅ Alcanzas':lm==='warn'?'⚠️ Justo':'⛔ No alcanzas')}</div>
     ${M.car?`<div class="tile"><div class="k">Hasta tu pago del auto (${M.car.dd} días)</div><div class="v">${fmt0(M.car.need)}</div><div class="k">vence ${fdateS(M.car.date)}</div></div>`:''}
    </div>
+   <div class="muted" style="margin-top:8px">Lo que trabajes esta semana lo cobras el <b style="color:var(--t1)">${fdateS(M.pdNow)}</b>.</div>
+   ${M.tarde.length?`<div class="banner warn" style="margin-top:8px">⚠️ Vencen <b>antes</b> de ese cobro: ${M.tarde.map(o=>`${esc(o.n)} ${fmt0(o.rest)} (${o.days<0?'vencido':fdateS(o.date)})`).join(', ')}. Págalos con lo que ya tengas o con extras.</div>`:''}
    <details style="margin-top:8px"><summary class="muted">¿Cómo se calcula?</summary><div class="muted" style="margin-top:6px">
     ${M.obs.filter(o=>o.rest>0.5).map(o=>`<div class="row"><span>${esc(o.n)} · ${o.days<0?'vencido':fdateS(o.date)}</span><span>${fmt0(o.rest)}</span></div>`).join('')||'<div>Tus apartados ya cubren los pagos próximos ✅</div>'}
     <div class="row"><span>⛽🍔 Gasto diario promedio</span><span>${fmt0(M.dW)}/semana</span></div>
-    <div style="margin-top:6px">Ya resta lo que tienes en los apartados de mensualidad y pagos fijos, y suma ${(M.prop*100).toFixed(0)}% para mantenimiento/impuestos. Las metas son ingresos totales: depósito de ML (ya con IVA y retenciones) + extras. "Por día" es la ganancia que ves en la app de ML antes de IVA.${M.estimado?' Con pocas semanas registradas, el ritmo se calcula con lo que llevas esta semana.':''}${M.dW?'':' Registra gasolina y comida para que la meta sea más exacta.'}</div></div></details>
+    <div style="margin-top:6px">Ya resta lo que tienes en los apartados de mensualidad y pagos fijos${M.usado>0.5?` y ${fmt0(M.usado)} de lo que ya trabajaste y te falta cobrar`:''}, y suma ${(M.prop*100).toFixed(0)}% para mantenimiento/impuestos. Las metas son ingresos totales: depósito de ML (ya con IVA y retenciones) + extras. "Por día" es la ganancia que ves en la app de ML antes de IVA.${M.estimado?' Con pocas semanas registradas, el ritmo se calcula con lo que llevas esta semana.':''}${M.dW?'':' Registra gasolina y comida para que la meta sea más exacta.'}</div></div></details>
    <div class="hint">Es el mínimo para no atrasarte. Lo que ganes de más va a emergencia y a bajar deudas.</div></div>`;
 }
 
@@ -368,8 +388,8 @@ function salud(){
   if(np){const dd=daysBetween(t,np[1]),bal=sobreBal('auto'),amt=payAmt(np);
     const avance=Math.min(1,Math.max(0.05,1-dd/Math.max(1,daysBetween(prevDue(np),np[1])))),need=amt*avance;
     out.push({k:'Mensualidad del auto',l:dd<0?'bad':lvl(bal/need,1,0.7),d:dd<0?`¡Pago #${np[0]} vencido hace ${-dd} días! Hay 10% de penalización.`:`Llevas ${fmt0(bal)} de ${fmt0(amt)}. Para ir al día deberías tener ~${fmt0(need)} (faltan ${dd} días).`})}
-  if(md.ing>0){const tasa=md.flujo/md.ing*100;out.push({k:'Dinero que te queda del mes',l:lvl(tasa,20,5),d:`Te queda ${tasa.toFixed(0)}% de lo que ganaste (${fmt0(md.flujo)}) después de gastos y pagos a deudas. Meta: 20% o más.`})}
-  else out.push({k:'Dinero que te queda del mes',l:'warn',d:'Aún no registras ingresos este mes.'});
+  if(md.ing>0){const tasa=md.flujo/md.ing*100;out.push({k:'Dinero que te queda del mes',l:lvl(tasa,20,5),d:`Te queda ${tasa.toFixed(0)}% de lo que cobraste (${fmt0(md.flujo)}) después de gastos y pagos a deudas. Meta: 20% o más.`})}
+  else out.push({k:'Dinero que te queda del mes',l:'warn',d:md.pend?`Aún no cobras este mes; te faltan por cobrar ${fmt0(md.pend)}.`:'Aún no registras ingresos este mes.'});
   if(md.rutaIng>0){const g=md.gas/md.rutaIng*100;out.push({k:'Gasolina vs ganancia de ruta',l:lvl(g,25,35,false),d:`La gasolina se come ${g.toFixed(0)}% de tu ganancia de ruta. Ideal: menos de 25%.`})}
   const comp=(np&&daysBetween(t,np[1])<=31?payAmt(np):0)+sum(obligaciones(31),x=>x.amount);
   const tot=sum(Object.keys(SOBRES).filter(k=>k!=='capital'),sobreBal);
@@ -391,13 +411,14 @@ function salud(){
 /* ================== APARTADOS SEMANALES ================== */
 function recomendar(wk){
   const w=weekData(wk),st=S.settings,t=today();
+  const ult=addDays(nextPayday(addDays(t,1)),-7),ref=payDate(wk)>ult?payDate(wk):ult; // cobro con el que se aparta
   let W=w.ingreso,estimado=false;if(W<=0){W=avgWeekIncome();estimado=true}
   const sub=w.sub>0?w.sub:W/payFactor(),iva=sub*st.ivaPct/100,items=[],np=nextPay();
-  if(np){const dd=daysBetween(t,np[1]),amt=payAmt(np),faltan=Math.max(0,amt-sobreBal('auto')),sem=Math.max(1,Math.ceil(dd/7));
-    items.push({k:'auto',v:dd<=0?faltan:faltan/sem,why:`Faltan ${fmt0(faltan)} para el pago #${np[0]} (${fdate(np[1])}); ${sem} semana(s). Va primero.`})}
+  if(np){const dd=daysBetween(t,np[1]),amt=payAmt(np),faltan=Math.max(0,amt-sobreBal('auto')),sem=Math.max(1,cobrosEntre(ref,np[1]));
+    items.push({k:'auto',v:dd<=0?faltan:faltan/sem,why:`Faltan ${fmt0(faltan)} para el pago #${np[0]} (${fdate(np[1])}); ${ref>np[1]?'vence antes de este cobro':sem===1?'este es el último cobro antes de que venza':`se reparte en ${sem} cobros`}. Va primero.`})}
   let bal=sobreBal('fijos'),vf=0;
   const DP=debtPlan();
-  obligaciones(31).forEach(({kind,it,amount,o})=>{let a=kind==='debt'?(DP.base[it.id]??amount):amount;const u=Math.min(bal,a);bal-=u;a-=u;vf+=a/Math.max(1,Math.ceil(o.days/7))});
+  obligaciones(31).forEach(({kind,it,amount,o})=>{let a=kind==='debt'?(DP.base[it.id]??amount):amount;const u=Math.min(bal,a);bal-=u;a-=u;vf+=a/Math.max(1,cobrosEntre(ref,o.date))});
   items.push({k:'fijos',v:vf,why:(S.bills.length||S.debts.some(debtActive))?`Lo que toca a cada tarjeta según tu presupuesto${DP.budget<DP.noIntTot?' (no alcanza para pagar sin intereses en todas; ve el reparto en Deudas)':' (pago para no generar intereses)'} + pagos fijos.`:'Captura tus deudas en la pestaña Deudas.'});
   items.push({k:'imp',v:iva*st.taxPct/100,why:st.taxPct?`${st.taxPct}% del IVA trasladado (${fmt0(iva)}).`:'Configura en Ajustes si debes guardar parte del IVA.'});
   const mb=sobreBal('mant');
@@ -449,9 +470,12 @@ function vInicio(){
     <div class="big">${fmt(amt)}</div><div class="muted">Pago #${np[0]} de 60 · vence ${fdate(np[1])}${segOn(np)?'':' · sin seguro financiado'}</div>
     <div class="bar"><i style="width:${Math.min(100,b/amt*100)}%;background:${b>=amt?'var(--good)':'var(--inc)'}"></i></div>
     <div class="muted" style="margin-top:4px">Apartado: ${fmt(b)}</div>
-    ${b>=amt?`<div style="margin-top:6px">${pill('good','✅ Ya lo tienes completo')}</div>`:(()=>{const falta=amt-b,sem=Math.max(1,Math.ceil(Math.max(0,dd)/7));
-      return `<div style="margin-top:6px;font-size:15px">Te faltan <b class="neg">${fmt(falta)}</b>${dd>0?` · aparta <b>~${fmt0(falta/sem)}</b> por semana (${sem} semana${sem>1?'s':''})`:''}</div>`})()}
+    ${b>=amt?`<div style="margin-top:6px">${pill('good','✅ Ya lo tienes completo')}</div>`:(()=>{const falta=amt-b,nc=cobrosAntes(np[1]),sem=Math.max(1,nc);
+      return `<div style="margin-top:6px;font-size:15px">Te faltan <b class="neg">${fmt(falta)}</b>${dd>0?` ${nc?`· aparta <b>~${fmt0(falta/sem)}</b> de cada cobro (${nc===1?'queda 1 cobro':`quedan ${nc} cobros`} antes)`:'· <b>ya no hay otro cobro de ML antes</b>'}`:''}</div>`})()}
     <button class="btn full blue" data-act="pagarAuto" data-n="${np[0]}">Marcar pago #${np[0]} como pagado</button></div>`}
+  const pc=porCobrar();
+  if(pc.length)h+=`<div class="card"><h2>💵 Por cobrar de Mercado Libre <span class="muted">${fmt0(sum(pc,w=>w.ruta))}</span></h2>${pc.map(w=>{const d=payDate(w.wk),n=daysBetween(t,d);
+    return `<div class="row"><div class="l"><div>${fdateS(d)} ${pill('good',n===1?'mañana':`en ${n} d`)}</div><div class="muted">Semana ${fdateS(w.wk)} – ${fdateS(w.end)}${w.end>=t?' (en curso)':''}</div></div><b class="pos">${fmt0(w.ruta)}</b></div>`}).join('')}</div>`;
   const ob=obligaciones(10);
   if(ob.length)h+=`<div class="card"><h2>⏰ Pagos próximos (10 días)</h2>${ob.map(oblRow).join('')}</div>`;
   const sinDia=S.debts.filter(d=>debtActive(d)&&!d.day);
@@ -465,7 +489,7 @@ function vInicio(){
     <div class="muted" style="margin-top:4px">${wk.dias} días trabajados${wk.km?` · ${wk.km} km · ${fmt(wk.sub/wk.km)}/km`:''}${wk.dias?` · promedio ${fmt0(wk.sub/wk.dias)}/día`:''}</div></div>`;
   h+=vMeta(wk);
   h+=`<div class="card"><h2>🗓️ ${MESES[new Date().getMonth()].toUpperCase()} — balance del mes</h2><div class="grid2">
-    <div class="tile"><div class="k">Ingresos</div><div class="v pos">${fmt0(md.ing)}</div></div>
+    <div class="tile"><div class="k">Ingresos cobrados</div><div class="v pos">${fmt0(md.ing)}</div>${md.pend?`<div class="k">+ ${fmt0(md.pend)} por cobrar este mes</div>`:''}</div>
     <div class="tile"><div class="k">Gastos (consumo)</div><div class="v neg">${fmt0(md.gastos)}</div></div>
     <div class="tile"><div class="k">Pagos a deudas</div><div class="v">${fmt0(md.pagos)}</div></div>
     <div class="tile"><div class="k">Te quedó</div><div class="v ${md.flujo>=0?'pos':'neg'}">${fmt0(md.flujo)}</div></div></div>
@@ -537,7 +561,7 @@ function vMovs(){
   if(movFilter==='todo'||movFilter==='ruta'){
     const wks=[...new Set(S.entries.filter(e=>e.type==='ruta'&&ym(e.date)===movMonth).map(e=>weekKey(e.date)))].sort().reverse();
     if(wks.length)h+=`<div class="card"><h2>🚚 Cortes semanales Mercado Libre</h2>${wks.map(wk=>{const w=weekData(wk),has=w.real!=null&&w.real!=='',dif=has?(+w.real-w.esperado):null;
-      return `<div class="row"><div class="l"><div>${fdateS(w.wk)} – ${fdateS(w.end)}</div><div class="muted">Subtotal ${fmt0(w.sub)} + IVA ${fmt0(w.iva)}${w.ret?` − ret. ${fmt0(w.ret)}`:''} = <b style="color:var(--t1)">${fmt0(w.esperado)}</b>${has?` · real ${fmt0(+w.real)} ${Math.abs(dif)>1?`<span class="${dif<0?'neg':'pos'}">(${dif>0?'+':''}${fmt0(dif)})</span>`:'✅'}`:''}</div></div><button class="btn sm" data-act="real" data-wk="${wk}">${has?'Editar':'Depósito real'}</button></div>`}).join('')}
+      return `<div class="row"><div class="l"><div>${fdateS(w.wk)} – ${fdateS(w.end)}</div><div class="muted">Subtotal ${fmt0(w.sub)} + IVA ${fmt0(w.iva)}${w.ret?` − ret. ${fmt0(w.ret)}`:''} = <b style="color:var(--t1)">${fmt0(w.esperado)}</b>${has?` · real ${fmt0(+w.real)} ${Math.abs(dif)>1?`<span class="${dif<0?'neg':'pos'}">(${dif>0?'+':''}${fmt0(dif)})</span>`:'✅'}`:''}<br>💵 ${cobrada(w)?'Cobrado':'Se cobra'} el ${fdateS(payDate(wk))}</div></div><button class="btn sm" data-act="real" data-wk="${wk}">${has?'Editar':'Depósito real'}</button></div>`}).join('')}
       <div class="hint">Captura lo que realmente te depositó ML para comparar con lo esperado.</div></div>`;
   }
   h+=`<div class="card">${es.length?es.map(rowEntry).join(''):'<div class="muted">Sin movimientos.</div>'}</div><button class="btn full" data-act="csv">⬇️ Exportar a Excel (CSV)</button>`;
@@ -563,9 +587,9 @@ function vDeudas(){
     h+=`<div class="card"><h2>🎯 Cuánto pagar a cada una este mes</h2>
       <div class="muted" style="margin-bottom:6px">Orden: 1) mensualidad del auto ${fmt0(P.car)} · 2) mínimos de todas · 3) el extra a la de ${st.strategy==='bola'?'menor saldo':'tasa más alta'}.</div>
       ${P.budget<P.noIntTot?`<div class="banner warn" style="margin:4px 0 8px">⚠️ Para pagar <b>sin intereses</b> en todas necesitas ${fmt0(P.noIntTot)} y tu presupuesto es ${fmt0(Math.max(0,P.budget))}. Así lo reparto para que <b>ninguna se quede sin pago</b>: todas reciben al menos su mínimo y lo que sobra completa primero la de ${st.strategy==='bola'?'menor saldo':'tasa más alta'}.</div>`:`<div class="banner good" style="margin:4px 0 8px">✅ Te alcanza para pagar sin intereses en todas${P.noIntTot<P.budget?` y te sobran ${fmt0(P.budget-P.noIntTot)} para abonar extra`:''}.</div>`}
-      ${P.orden.map(d=>{const a=P.alloc[d.id]||0,ni=+d.pagoNoInt||0,e=P.estado[d.id],o=occ(d),sem=o?Math.max(1,Math.ceil(o.days/7)):4;
+      ${P.orden.map(d=>{const a=P.alloc[d.id]||0,ni=+d.pagoNoInt||0,e=P.estado[d.id],o=occ(d),sem=o?Math.max(1,cobrosAntes(o.date)):4;
         const tag={noint:pill('good','✅ Sin intereses'),parcial:pill('warn','⚠️ Parcial'),min:pill('warn','Mínimo'),bajo:pill('bad','⛔ Menos del mínimo')}[e];
-        return `<div class="row"><div class="l"><div><b>${esc(d.name)}</b> ${tag}</div><div class="muted">Mínimo ${fmt0(debtMin(d))}${ni?` · sin intereses ${fmt0(ni)}`:' · <span style="color:var(--warn)">captura el pago sin intereses</span>'} · ${+d.tasa?d.tasa+'% anual':'sin tasa'}${o&&a>0?` · aparta ~${fmt0(Math.max(0,a)/sem)}/semana (vence ${fdateS(o.date)})`:''}${e==='parcial'?'<br>Generará algo de intereses, pero no te atrasas.':e==='bajo'?'<br>No alcanza ni el mínimo: llama al banco antes de la fecha.':''}</div></div><b>${fmt0(a)}</b></div>`}).join('')}
+        return `<div class="row"><div class="l"><div><b>${esc(d.name)}</b> ${tag}</div><div class="muted">Mínimo ${fmt0(debtMin(d))}${ni?` · sin intereses ${fmt0(ni)}`:' · <span style="color:var(--warn)">captura el pago sin intereses</span>'} · ${+d.tasa?d.tasa+'% anual':'sin tasa'}${o&&a>0?` · aparta ~${fmt0(Math.max(0,a)/sem)}/cobro (vence ${fdateS(o.date)})`:''}${e==='parcial'?'<br>Generará algo de intereses, pero no te atrasas.':e==='bajo'?'<br>No alcanza ni el mínimo: llama al banco antes de la fecha.':''}</div></div><b>${fmt0(a)}</b></div>`}).join('')}
       <details style="margin-top:8px"><summary class="muted">¿De dónde sale? (estimado mensual)</summary><div class="muted" style="margin-top:6px">
       Ingreso promedio ${fmt0(P.inc)} − auto ${fmt0(P.car)} − pagos fijos ${fmt0(P.bills)} − gasto diario ${fmt0(P.diarios)} − mantenimiento ${fmt0(P.mant)} − impuestos ${fmt0(P.imp)} − emergencia ${fmt0(P.emerg)} = <b style="color:var(--t1)">${fmt0(P.budget)}</b> para deudas.${P.intTot?` Pagarías ~${fmt0(P.intTot)} de intereses en total.`:''}</div></details>
       <div class="hint">El abono a capital del auto (15.24%) conviene solo cuando ya no tengas TDC: las tarjetas cobran mucho más interés.</div></div>`;
@@ -633,7 +657,7 @@ function vApartados(){
   if(!aptWeek)aptWeek=addDays(weekKey(today()),-7);
   setHeader('Apartados','Repite estos montos en tu banco');
   const r=recomendar(aptWeek);
-  let h=`<div class="card" style="display:flex;justify-content:space-between;align-items:center"><button class="btn sm" data-act="aw" data-d="-7">◀</button><div style="text-align:center"><b>Semana ${fdateS(aptWeek)}</b><div class="muted">${r.estimado?'Sin ingresos aún: uso tu promedio':aptWeek===weekKey(today())?'Semana en curso (parcial)':'Pago de ML + extras'}: ${fmt0(r.W)}</div></div><button class="btn sm" data-act="aw" data-d="7">▶</button></div>`;
+  let h=`<div class="card" style="display:flex;justify-content:space-between;align-items:center"><button class="btn sm" data-act="aw" data-d="-7">◀</button><div style="text-align:center"><b>${fdateS(aptWeek)} – ${fdateS(addDays(aptWeek,6))}</b><div class="muted">${r.estimado?'Sin ingresos aún: uso tu promedio':aptWeek===weekKey(today())?'Semana en curso (parcial)':'Pago de ML + extras'}: ${fmt0(r.W)}</div><div class="muted">💵 ${cobrada(r.w)?'Cobrado':payDate(aptWeek)===today()?'Lo cobras hoy':'Lo cobras'} el ${fdateS(payDate(aptWeek))}</div></div><button class="btn sm" data-act="aw" data-d="7">▶</button></div>`;
   if(r.W<=0)h+=`<div class="banner warn">Registra tus rutas para calcular cuánto apartar.</div>`;
   else{const l=r.libre<0?'bad':r.libre<r.W*0.05?'warn':'good';
     h+=`<div class="banner ${l}"><b>${l==='bad'?'⛔ Esta semana no alcanza':l==='warn'?'⚠️ Semana justa':'✅ Te alcanza'}</b><div class="muted" style="color:var(--t2)">Apartar ${fmt0(r.total)} · gastos del día a día ~${fmt0(r.diarios)} · ${r.libre>=0?`libre para ti ${fmt0(r.libre)}`:`faltan ${fmt0(-r.libre)}: recorta gastos o mete más rutas`}</div></div>`;
@@ -647,6 +671,7 @@ function vApartados(){
   return h;
 }
 
+const DIAS=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 function vAjustes(){
   setHeader('Ajustes','');
   const st=S.settings;
@@ -656,7 +681,8 @@ function vAjustes(){
    <button class="btn full" data-act="editBill">+ Agregar pago fijo</button></div>`;
   h+=`<div class="card"><form id="fSet"><h2>🚚 Mercado Libre</h2>
    <div class="grid2"><div><label>IVA trasladado %</label><input name="ivaPct" type="number" step="0.01" value="${st.ivaPct}"></div>
-   <div><label>Inicio de semana</label><select name="weekStart">${['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'].map((d,i)=>`<option value="${i}" ${+st.weekStart===i?'selected':''}>${d}</option>`).join('')}</select></div>
+   <div><label>Inicio de semana</label><select name="semIni">${DIAS.map((d,i)=>`<option value="${i}" ${+st.semIni===i?'selected':''}>${d}</option>`).join('')}</select></div>
+   <div><label>Día en que te pagan (semana siguiente)</label><select name="payDay">${DIAS.map((d,i)=>`<option value="${i}" ${+st.payDay===i?'selected':''}>${d}</option>`).join('')}</select></div>
    <div><label>Retención IVA %</label><input name="retIvaPct" type="number" step="0.01" value="${st.retIvaPct}"></div>
    <div><label>Retención ISR %</label><input name="retIsrPct" type="number" step="0.01" value="${st.retIsrPct}"></div></div>
    <div class="hint">Si ML te retiene impuestos en el corte, ponlos aquí para que el total esperado cuadre.</div>
@@ -895,7 +921,7 @@ function editReal(wk){
   const w=weekData(wk);
   openDlg(`<form><h2 style="margin-top:0">Depósito real de ML</h2><div class="muted">Semana ${fdateS(wk)} · esperado ${fmt(w.esperado)}</div>
    <label>Monto que te depositaron</label><input type="number" step="0.01" name="real" value="${w.real??''}" placeholder="Vacío = usar el esperado">${dlgBtns()}</form>`,d=>{
-    if(d.real==='')mdel('weekReal',wk);else mset('weekReal',wk,+d.real);
+    const k=realKey(wk);if(d.real==='')mdel('weekReal',k);else mset('weekReal',k,+d.real);
   });
 }
 
@@ -946,7 +972,7 @@ document.addEventListener('click',e=>{
     delMove:()=>{if(confirm('¿Borrar este movimiento del apartado?')){rem('moves',d.id);save();render()}},
     mes:()=>{const[y,m]=movMonth.split('-').map(Number),dt=new Date(y,m-1+(+d.d),1);movMonth=`${dt.getFullYear()}-${pad(dt.getMonth()+1)}`;render()},
     movf:()=>{movFilter=d.k;render()},real:()=>editReal(d.wk),aw:()=>{aptWeek=addDays(aptWeek,+d.d);render()},
-    aplicar:()=>{const note='Apartado semana '+fdateS(d.wk);if(S.moves.some(m=>m.note===note)&&!confirm('Ya registraste los apartados de esta semana. ¿Registrarlos otra vez?'))return;
+    aplicar:()=>{const note='Apartado semana '+fdateS(d.wk);if(yaAparto(d.wk)&&!confirm('Ya registraste los apartados de esta semana. ¿Registrarlos otra vez?'))return;
       recomendar(d.wk).items.filter(i=>i.v>0.5).forEach(i=>add('moves',{id:uid(),date:today(),sobre:i.k,amount:Math.round(i.v),note}));save();render();toast('Apartados registrados 🐷')},
     ajSobre:()=>ajSobre(d.k),prepay,ics:exportICS,csv:exportCSV,
     export:()=>download(`respaldo-finanzas-${today()}.json`,JSON.stringify(S),'application/json'),
@@ -976,7 +1002,7 @@ document.addEventListener('submit',e=>{
       else if(d.from){en.from=d.from;takeFromSobre(d.from,en.amount,d.date,GASTO_CATS[gastoCat].replace(/^\S+\s/,'')+(d.note?' · '+d.note:''),en.id)}}
     add('entries',en);save();render();toast('Guardado ✔');
   }
-  if(e.target.id==='fSet'){e.preventDefault();const d=Object.fromEntries(new FormData(e.target));for(const k in d)S.settings[k]=+d[k];S.meta.settings=now();save();toast('Ajustes guardados');render()}
+  if(e.target.id==='fSet'){e.preventDefault();const d=Object.fromEntries(new FormData(e.target));for(const k in d)S.settings[k]=+d[k];S.meta.settings=now();aptWeek=null;save();toast('Ajustes guardados');render()}
 });
 document.addEventListener('change',e=>{
   if(e.target.id==='segSel'){S.settings.segCancelFrom=+e.target.value;S.meta.settings=now();save();render();toast(S.settings.segCancelFrom?'Mensualidades ajustadas sin seguro':'Seguro original activo')}
