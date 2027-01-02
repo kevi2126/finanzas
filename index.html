@@ -241,7 +241,7 @@ const seedDebts=[['bbva','BBVA Azul'],['rappi','RappiCard'],['nu','Nu'],['klar',
   .map(([id,n])=>({id:'tdc-'+id,name:n,type:'tdc',saldo:0,limite:0,tasa:0,pagoMin:0,pagoNoInt:0,day:0}));
 const DEFAULTS={
   settings:{ivaPct:16,retIvaPct:8,retIsrPct:2.1,semIni:0,payDay:3,maintPct:8,maintGoal:10000,taxPct:0,
-            emergPct:10,emergMonths:3,emergMin:5000,abonoPct:50,remindDays:5,strategy:'avalancha',segCancelFrom:0},
+            emergPct:10,emergMonths:3,emergMin:5000,abonoPct:50,remindDays:5,strategy:'avalancha',segCancelFrom:0,margenDias:15,topeSat:300000},
   entries:[],   // {id,date,type:'ruta'|'extra'|'gasto'|'pago',cat,amount,km,paq,lts,note,from,card,debt}
   moves:[],     // {id,date,sobre,amount,note,ref}
   carPaid:{}, prepay:[], bills:[], billPaid:{}, weekReal:{},
@@ -467,6 +467,25 @@ function metaGanancia(){
   const ritmo=pocos&&cur.dias?cur.ruta/cur.dias*dias+cur.extras:avgWeekIncome(); // proyección de la semana en curso
   return {obs,pdNow,usado,tarde,dW,prop,minW,minM,car,dias,f,ritmo,estimado:pocos&&cur.dias>0};
 }
+/* ================== DÍAS DE TRABAJO Y TOPE DEL SAT ================== */
+// depósito promedio de ML por día trabajado (últimas 4 semanas; si no hay, la semana en curso)
+function porDia(){const ws=lastWeeks(4).filter(w=>w.dias>0),cur=weekData(weekKey(today())),src=ws.length?ws:cur.dias?[cur]:[];
+  const d=sum(src,w=>w.dias);return d?sum(src,w=>w.ruta)/d:0}
+function diasTrabajo(M){
+  const pd1=porDia(),mg=+S.settings.margenDias||0,need=M.minM*(1+mg/100);
+  if(!pd1||need<=0)return {pd:pd1,need,mg,dias:0};
+  const dias=Math.ceil(need/pd1);
+  return {pd:pd1,need,mg,dias,semana:Math.ceil(dias/(30/7)),actual:M.dias*30/7};
+}
+const subDe=w=>w.sub>0?w.sub:w.ruta/payFactor(); // ganancia sin IVA (lo que cuenta para el SAT)
+function topeSat(){
+  const t=today(),y=+t.slice(0,4),tope=+S.settings.topeSat||300000,all=semanasRuta().map(weekData),deY=a=>all.filter(w=>+payDate(w.wk).slice(0,4)===a);
+  const ws=deY(y),cob=sum(ws.filter(cobrada),subDe),pend=sum(ws.filter(w=>!cobrada(w)),subDe),lleva=cob+pend,prev=sum(deY(y-1),subDe);
+  const rw=lastWeeks(4).filter(w=>w.sub>0),rit=rw.length?sum(rw,w=>w.sub)/rw.length:0;
+  let n=0,wk=addDays(weekKey(t),7);while(+payDate(wk).slice(0,4)===y){n++;wk=addDays(wk,7)} // semanas por trabajar que cobras este año
+  const proj=lleva+rit*n,resta=Math.max(0,tope-lleva),mesesRest=12-pd(t).getMonth();
+  return {y,tope,cob,pend,lleva,prev,rit,n,proj,resta,porMes:resta/mesesRest,porSem:resta/Math.max(1,n+1),pct:lleva/tope*100,l:lvl(proj/tope,0.85,1,false)};
+}
 /* ================== SALUD FINANCIERA ================== */
 function salud(){
   const t=today(),md=monthData(ym(t)),out=[],np=nextPay();
@@ -571,7 +590,9 @@ function vSemana(wk){
    <div class="sep">${plega('sem','Desglose de la semana',
      kv('Ganancia en ruta',fmt(wk.sub))+kv(`IVA ${S.settings.ivaPct}%`,'+'+fmt(wk.iva))+kv('Retención de IVA','−'+fmt(wk.retIva))+kv('Retención de ISR','−'+fmt(wk.retIsr))+kv('Depósito esperado',fmt(wk.esperado),'tot')
      +(wk.real!=null&&wk.real!==''?kv('Depósito real',fmt(+wk.real)):'')+kv('Extras',fmt(wk.extras))+kv('Gastos',fmt(wk.gastos))+kv('Días trabajados',wk.dias)+(wk.dias?kv('Promedio por día',fmt(wk.sub/wk.dias)):'')+(wk.km?kv('Recorrido',`${wk.km} km, ${fmt(wk.sub/wk.km)}/km`):''))}</div></section>`;
-  if(meta||M.minM>0)h+=sec('Cuánto necesitas ganar',
+  const D=diasTrabajo(M),dl=!D.dias?'':D.dias>30?'bad':D.dias>D.actual+0.5?'warn':'good';
+  const diasRow=M.minM>0?`<div class="row"><div class="l"><div>Días de trabajo al mes</div><div class="muted">${D.dias?`${D.dias>30?'Ni trabajando diario alcanzas; busca extras':`Unos ${D.semana} por semana`}. Sacas ~${fmt0(D.pd)} por día de ruta, con ${D.mg}% de margen`:'Registra rutas para calcularlo'}</div></div><div class="r"><div class="amt">${D.dias?Math.min(D.dias,31)+(D.dias>30?'+':'')+' días':'—'}</div>${D.dias?pill(dl,dl==='good'?'A tu ritmo':dl==='warn'?'Más que ahora':'No alcanza'):''}</div></div>`:'';
+  if(meta||M.minM>0)h+=sec('Cuánto necesitas ganar',diasRow+
     `<div class="row"><div class="l"><div>Próximos 30 días</div><div class="muted">${M.ritmo?`A tu ritmo${M.estimado?' de esta semana':''} harías ${fmt0(ritmoM)}`:'Registra rutas para ver tu ritmo'}</div></div><div class="r"><div class="amt">${fmt0(M.minM)}</div>${pill(lm,!M.ritmo?'Sin datos':lm==='good'?'Alcanzas':lm==='warn'?'Vas justo':'No alcanzas')}</div></div>
      ${M.car?`<div class="row"><div class="l"><div>Hasta tu pago del auto</div><div class="muted">Vence ${fdateS(M.car.date)}</div></div><span class="amt">${fmt0(M.car.need)}</span></div>`:''}
      ${plega('meta','Cómo se calcula',(M.obs.filter(o=>o.rest>0.5).map(o=>kv(`${esc(o.n)}, ${o.days<0?'vencido':fdateS(o.date)}`,fmt0(o.rest))).join('')||'<div class="muted">Tus apartados ya cubren los pagos próximos.</div>')
@@ -600,6 +621,13 @@ function vInicio(){
   if(hasData()){const mal=s.items.filter(x=>x.l!=='good').length;
     h+=`<section>${plega('salud',`<span class="dot ${s.general}"></span><div>${{good:'Buena administración',warn:'Administración regular',bad:'Mala administración o capital bajo'}[s.general]}<div class="muted">${mal?`${mal} de ${s.items.length} puntos por atender`:'Todo en orden'}. Puntaje ${(s.score*100).toFixed(0)}/100</div></div>`,
       s.items.slice().sort((a,b)=>['bad','warn','good'].indexOf(a.l)-['bad','warn','good'].indexOf(b.l)).map(x=>`<div class="row" style="align-items:flex-start"><span class="dot ${x.l}" style="margin-top:7px"></span><div class="l"><div>${x.k} <span class="pill ${x.l}">${LBL[x.l]}</span></div><div class="muted">${x.d}</div></div></div>`).join(''),'solo')}</section>`}
+  if(semanasRuta().length){const T=topeSat();
+    h+=sec(`Tope del SAT ${T.y}`,`<div class="big">${fmt0(T.lleva)}</div><div class="muted">ganado sin IVA de ${fmt0(T.tope)} al año</div>
+     ${pbar(T.pct,false)}
+     <div class="lead">Te quedan <b>${fmt0(T.resta)}</b>: unos <b>${fmt0(T.porMes)}</b> al mes${T.n?` o ${fmt0(T.porSem)} por semana`:''}.${T.rit?` A tu ritmo cerrarías el año en ${fmt0(T.proj)}.`:''}</div>
+     ${T.l!=='good'?aviso(T.l,T.l==='bad'?'A este ritmo pasas el tope. Si lo rebasas, la retención de ML ya no es tu pago definitivo y tendrías que declarar; habla con un contador antes.':'Vas cerca del tope. Vigila cuánto ganas los próximos meses.'):''}
+     <div class="sep">${plega('sat','Detalle',kv('Cobrado',fmt0(T.cob))+(T.pend?kv('Trabajado, por cobrar',fmt0(T.pend)):'')+kv('Ritmo semanal sin IVA',fmt0(T.rit))+kv('Semanas que faltan por cobrar',T.n)+(T.prev?kv(`Total ${T.y-1}`,fmt0(T.prev)):'')
+      +'<div class="hint">Cuenta la ganancia de ruta sin IVA, por fecha de cobro (lo de la última semana de diciembre cuenta en el año siguiente). Los extras no cuentan porque no vienen de la plataforma.</div>')}</div>`,pill(T.l,T.l==='good'?'Bien':T.l==='warn'?'Cerca':'Te pasas'))}
   const cats=Object.entries(md.porCat).sort((a,b)=>b[1]-a[1]);
   h+=sec(`Balance de ${new Date().toLocaleDateString('es-MX',{month:'long'})}`,`<div class="big ${md.flujo<0?'neg':''}">${fmt0(md.flujo)}</div><div class="muted">te quedó después de gastos y pagos</div>
     <div style="margin-top:12px">${kv('Ingresos cobrados',fmt0(md.ing))}${md.pend?kv('Por cobrar este mes',fmt0(md.pend)):''}${kv('Gastos',fmt0(md.gastos))}${md.conTdc?kv('De esos, con tarjeta',fmt0(md.conTdc)):''}${kv('Pagos a deudas',fmt0(md.pagos))}</div>
@@ -783,8 +811,8 @@ function vAjustes(){
   h+=sec('Pagos fijos y seguros',`${S.bills.length?S.bills.map(b=>{const o=occ(b);return plega('b'+b.id,`${ri(b.type==='seguro'?'shield':'bill')}<div class="l"><div>${esc(b.name)}</div><div class="muted">${b.pausado?'En pausa':o?`${o.days<0?'<span class="neg">Venció':'<span>Próximo'} ${fdateS(o.date)}</span>`:freqTxt(b)}</div></div><span class="amt">${fmt0(b.amount)}</span>`,
      `<div class="muted">Se paga ${freqTxt(b)}${b.desde&&b.freq!=='n'?', desde '+fmonth(b.desde):''}</div><div class="acts"><button class="btn sm primary" data-act="pagarBill" data-id="${b.id}">${b.pausado?'Recargar':'Pagar'}</button><button class="btn sm" data-act="pausa" data-id="${b.id}">${b.pausado?'Reanudar':'Pausar'}</button><button class="btn sm" data-act="editBill" data-id="${b.id}">Editar</button></div>`,'item')}).join(''):'<div class="muted" style="padding:12px 0 0">Celular, internet, renta, seguro de plataforma. Las tarjetas van en Deudas.</div>'}
    <button class="btn full" style="margin-bottom:12px" data-act="editBill">${ic('plus',18)}Agregar pago fijo</button>`,'','list');
-  h+=`<form id="fSet">${sec('Mercado Libre',`<div class="grid2">${dia('semIni','La semana empieza')}${dia('payDay','Día de cobro')}${num('ivaPct','IVA trasladado %','0.01')}${num('retIvaPct','Retención IVA %','0.01')}${num('retIsrPct','Retención ISR %','0.01')}</div>
-   <div class="hint">El cobro es ese día de la semana siguiente. Las retenciones son lo que ML te descuenta en el corte.</div>`)}
+  h+=`<form id="fSet">${sec('Mercado Libre',`<div class="grid2">${dia('semIni','La semana empieza')}${dia('payDay','Día de cobro')}${num('ivaPct','IVA trasladado %','0.01')}${num('retIvaPct','Retención IVA %','0.01')}${num('retIsrPct','Retención ISR %','0.01')}${num('topeSat','Tope anual SAT $','1000')}${num('margenDias','Margen de días extra %','5')}</div>
+   <div class="hint">El cobro es ese día de la semana siguiente. Las retenciones son lo que ML te descuenta en el corte. El tope es el límite de ingresos sin IVA para que la retención sea tu pago definitivo. El margen agrega días de trabajo para no llegar justo.</div>`)}
    ${sec('Reglas de apartados',`<div class="grid2">${num('maintPct','Mantenimiento, % de ruta','0.5')}${num('maintGoal','Meta mantenimiento $','100')}${num('emergMin','Emergencia mínima $','500')}${num('emergMonths','Meta emergencia, meses','0.5')}${num('emergPct','Emergencia, % semanal','0.5')}${num('taxPct','% del IVA para SAT','1')}${num('abonoPct','% sobrante a deudas','5')}${num('remindDays','Avisar mensualidad, días','1')}</div>
    <div class="hint">Si no sabes cuánto del IVA debes al SAT, pregúntale a tu contador.</div>
    <button class="btn full primary" type="submit">Guardar ajustes</button>`)}</form>`;
